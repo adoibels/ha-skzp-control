@@ -296,6 +296,11 @@ class SkzpModeSelect(PendingChangeMixin, SelectEntity):
         self._handle_data_update(None)
 
     @callback
+    def async_entity_id_changed(self, old_entity_id: str) -> None:
+        """Obsługuje zmianę identyfikatora encji."""
+        super().async_entity_id_changed(old_entity_id)
+
+    @callback
     def _handle_data_update(self, _event: Event | None) -> None:
         """Aktualizuje wybraną opcję na podstawie danych sterownika."""
         resolved_key = resolve_parameter_key(

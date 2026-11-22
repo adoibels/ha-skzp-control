@@ -1,10 +1,11 @@
-"""Nieznane modele nie udostępniają sterowania w konfiguracji ani opcjach."""
+"""Walidacja modeli i informacji o urządzeniu."""
 import ast
 import unittest
 from types import SimpleNamespace
+from unittest.mock import Mock, patch
 import support
 from support import ROOT
-from skzp_control.device import SUPPORTED_DEVICE_MODELS
+from skzp_control.device import SUPPORTED_DEVICE_MODELS, build_device_info
 
 
 def load(filename, name):
@@ -18,6 +19,49 @@ def load(filename, name):
 
 
 class ModelValidationTests(unittest.IsolatedAsyncioTestCase):
+    def test_device_info_preserves_identity_and_firmware(self):
+        for model in SUPPORTED_DEVICE_MODELS:
+            with self.subTest(model=model):
+                name = f'Sterownik {model}'
+                client = SimpleNamespace(
+                    entry_id='entry',
+                    data={'DevType': f'{model}_V5.71_2026-10-04'},
+                    translate=Mock(return_value=name),
+                )
+                with patch('skzp_control.device.DeviceInfo', side_effect=SimpleNamespace) as constructor:
+                    info = build_device_info(client)
+
+                constructor.assert_called_once_with(
+                    identifiers={('skzp_control', 'entry')},
+                    name=name,
+                    manufacturer='Timel',
+                    model=name,
+                    sw_version='5.71 (2026-10-04)',
+                )
+                client.translate.assert_called_once_with('common.controller_name', model=model)
+                self.assertIsInstance(info, SimpleNamespace)
+                self.assertEqual(info.identifiers, {('skzp_control', 'entry')})
+                self.assertEqual(info.sw_version, '5.71 (2026-10-04)')
+
+    def test_device_info_omits_unrecognized_firmware(self):
+        for data, model in (({'DevType': 'SKZP-05S'}, 'SKZP-05S'), ({}, 'SKZP')):
+            with self.subTest(data=data):
+                client = SimpleNamespace(
+                    entry_id='other-entry', data=data,
+                    translate=Mock(return_value=f'Controller {model}'),
+                )
+                with patch('skzp_control.device.DeviceInfo', side_effect=SimpleNamespace) as constructor:
+                    info = build_device_info(client)
+
+                constructor.assert_called_once_with(
+                    identifiers={('skzp_control', 'other-entry')},
+                    name=f'Controller {model}',
+                    manufacturer='Timel',
+                    model=f'Controller {model}',
+                )
+                self.assertIsInstance(info, SimpleNamespace)
+                self.assertFalse(hasattr(info, 'sw_version'))
+
     def test_number_rejects_all_unknown_models(self):
         descriptions = load('number.py', 'get_number_descriptions')
         for model in ('SKZP', 'unknown', '', None):

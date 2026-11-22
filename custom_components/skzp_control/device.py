@@ -108,15 +108,11 @@ def build_device_info(client: SkzpCoordinator) -> DeviceInfo:
     model = detect_device_model(dev_type)
     displayed_model = client.translate("common.controller_name", model=model)
 
-    info: DeviceInfo = {
-        "identifiers": {(DOMAIN, client.entry_id)},
-        "name": displayed_model,
-        "manufacturer": "Timel",
-        "model": displayed_model,
-    }
-
     firmware_version = detect_firmware_version(dev_type)
-    if firmware_version:
-        info["sw_version"] = firmware_version
-
-    return info
+    return DeviceInfo(
+        identifiers={(DOMAIN, client.entry_id)},
+        name=displayed_model,
+        manufacturer="Timel",
+        model=displayed_model,
+        **({"sw_version": firmware_version} if firmware_version else {}),
+    )

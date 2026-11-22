@@ -1,0 +1,80 @@
+name: Prepare release
+
+on:
+  push:
+    tags:
+      - 'v[0-9]*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing release tag (for example v0.3.1)
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    name: Prepare release ZIP
+    if: github.event_name == 'workflow_dispatch' || !github.event.deleted
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+    steps:
+      - name: Checkout release tag
+        uses: actions/checkout@v7
+        with:
+          ref: refs/tags/${{ inputs.tag || github.ref_name }}
+          persist-credentials: false
+
+      - name: Check version and build ZIP
+        shell: python
+        run: |
+          import json
+          import os
+          from pathlib import Path
+          import subprocess
+          from zipfile import ZIP_DEFLATED, ZipFile
+
+          component = Path('custom_components/skzp_control')
+          manifest = json.loads((component / 'manifest.json').read_text(encoding='utf-8'))
+          expected_tag = f"v{manifest['version']}"
+          tag = os.environ['RELEASE_TAG']
+          if tag != expected_tag:
+              raise SystemExit(f'Tag {tag} does not match the manifest version (expected {expected_tag}).')
+
+          asset = Path(os.environ['RUNNER_TEMP']) / 'skzp_control.zip'
+          subprocess.run(
+              ['git', 'archive', '--format=zip', f'--output={asset}', f'HEAD:{component.as_posix()}'],
+              check=True,
+          )
+          license_file = Path('LICENSE')
+          if license_file.is_file() and not (component / 'LICENSE').is_file():
+              with ZipFile(asset, 'a', compression=ZIP_DEFLATED) as archive:
+                  archive.write(license_file, 'LICENSE')
+
+      - name: Attach ZIP to draft
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          asset="$RUNNER_TEMP/skzp_control.zip"
+          release=$(gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/releases?per_page=100" |
+            jq -c --arg tag "$RELEASE_TAG" '[.[][] | select(.tag_name == $tag)] | first // empty')
+
+          if [[ -z "$release" ]]; then
+            gh release create "$RELEASE_TAG" "$asset" --draft --verify-tag --title "$RELEASE_TAG" --notes ''
+          elif jq -e 'any(.assets[]; .name == "skzp_control.zip" and .state == "uploaded")' <<< "$release" > /dev/null; then
+            echo "The release already has skzp_control.zip."
+          elif jq -e '.draft' <<< "$release" > /dev/null; then
+            gh release upload "$RELEASE_TAG" "$asset"
+          else
+            echo "::error::The release is already published and has no skzp_control.zip."
+            exit 1
+          fi

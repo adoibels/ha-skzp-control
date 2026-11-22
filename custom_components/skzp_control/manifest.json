@@ -1,6 +1,7 @@
 {
   "domain": "skzp_control",
   "name": "SKZP Control",
+  "categories": ["climate.thermostats_heating"],
   "codeowners": ["@adoibels"],
   "config_flow": true,
   "dependencies": ["http", "file_upload"],

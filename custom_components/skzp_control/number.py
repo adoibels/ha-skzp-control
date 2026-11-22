@@ -793,6 +793,11 @@ class SkzpNumber(PendingChangeMixin, RestoreNumber):
         self._handle_data_update(None)
 
     @callback
+    def async_entity_id_changed(self, old_entity_id: str) -> None:
+        """Obsługuje zmianę identyfikatora encji."""
+        super().async_entity_id_changed(old_entity_id)
+
+    @callback
     def _handle_data_update(self, _event: Event | None) -> None:
         """Aktualizuje wartość na podstawie danych ze sterownika."""
         if not self._client.available:
