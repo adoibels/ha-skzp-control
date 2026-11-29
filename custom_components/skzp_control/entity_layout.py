@@ -1,7 +1,7 @@
 """Układ formularza i identyfikatory wyboru encji."""
 
-from dataclasses import dataclass
 from collections.abc import Mapping
+from dataclasses import dataclass
 from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
@@ -9,7 +9,8 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 
 from .const import CONF_DISABLED_ENTITIES, CONF_KNOWN_ENTITIES, DOMAIN
-from .localization import selection_translation_key
+from .device import BUFFER_SETTING_KEYS
+from .localization import entity_translation, selection_translation_key
 
 PAGE_BOILER_BURNER = "boiler_burner"
 PAGE_DHW_BUFFER = "dhw_buffer"
@@ -50,7 +51,7 @@ FIELD_TEMPERATURES = "temperatures"
 FIELD_ROOM = "room"
 FIELD_WEATHER = "weather"
 
-# Kolejność encji w formularzu; odpowiedniki modeli są umieszczone razem.
+# Kolejność encji w formularzu według identyfikatorów z ich definicji.
 ENTITY_LAYOUT = (
     # Kocioł / Palnik — sensory i stany
     (
@@ -58,18 +59,19 @@ ENTITY_LAYOUT = (
         SECTION_SENSORS,
         FIELD_BOILER,
         (
-            "BoilerTempAct",
-            "CH1ReturnTempAct",
-            "BuTempAct",
-            "ExhaustTempAct",
-            "AN01",
-            "BuPhotoAct",
-            "WeaTempAct",
-            "K003",
-            "DevStatus_Power",
-            "DevStatus_Fan",
-            "DevStatus_outHeater",
-            "DevStatus_outFeeder",
+            "boiler_temp_current",
+            "boiler_return_temp",
+            "burner_temp",
+            "exhaust_temp",
+            "oxygen",
+            "flame_sensor",
+            "outdoor_temp",
+            "boiler_reduced_setpoint",
+            "boiler_power_current",
+            "fuel_input_power",
+            "fan_power",
+            "heater",
+            "feeder",
         ),
     ),
     (
@@ -77,12 +79,13 @@ ENTITY_LAYOUT = (
         SECTION_SENSORS,
         FIELD_FUEL,
         (
-            "BuFuelCaloric",
-            "B060",
-            "B062",
-            "BuTotalFuel",
-            "Bu24hFuel",
-            "BuActualFuel",
+            "fuel_caloric",
+            "fuel_capacity",
+            "fuel_remaining",
+            "fuel_time_remaining",
+            "fuel_consumption_total",
+            "fuel_consumption_daily",
+            "fuel_consumption_rate",
         ),
     ),
     # Kocioł / Palnik — konfiguracja
@@ -90,126 +93,133 @@ ENTITY_LAYOUT = (
         PAGE_BOILER_BURNER,
         SECTION_CONFIGURATION,
         FIELD_BOILER,
-        ("K006", "BoilerTempCmd", "BuIntHist", "K007"),
+        ("boiler_mode", "boiler_temp_setpoint", "boiler_hysteresis", "boiler_temp_reduction"),
     ),
     (
         PAGE_BOILER_BURNER,
         SECTION_CONFIGURATION,
         FIELD_BURNER,
-        ("BuMode", "BuOptNoFireTime", "BuOptClrPeriod", "BuOptClrTime"),
+        ("burner_mode", "no_fire_time", "clean_period", "clean_time"),
     ),
     (
         PAGE_BOILER_BURNER,
         SECTION_CONFIGURATION,
         FIELD_MODULATION,
-        ("BuModulMin", "BuModulMax", "B026", "BuTimeAboveMax"),
+        ("modulation_min", "modulation_max", "modulation_dynamics", "overtemp_time"),
     ),
     (
         PAGE_BOILER_BURNER,
         SECTION_CONFIGURATION,
         FIELD_FUEL,
-        ("BuFuelCaloric", "BuFuelCorr"),
+        ("fuel_caloric", "fuel_correction"),
     ),
     (
         PAGE_BOILER_BURNER,
         SECTION_CONFIGURATION,
         FIELD_EXHAUST,
-        ("ExhaustTempMax",),
+        ("exhaust_temp_max",),
     ),
     (
         PAGE_BOILER_BURNER,
         SECTION_CONFIGURATION,
         FIELD_STANDBY,
-        ("BuSbyFeedTime", "BuSbyPeriod", "BuSbyAirPwr", "BuSbyAirTime", "B059"),
+        (
+            "standby_feed_time",
+            "standby_period",
+            "standby_air",
+            "standby_air_time",
+            "standby_exit_time",
+        ),
     ),
     (
         PAGE_BOILER_BURNER,
         SECTION_CONFIGURATION,
         FIELD_AIR,
-        ("BuAirMin", "BuAirMax", "BuAditAir"),
+        ("air_min", "air_max", "feed_air_boost"),
     ),
     (
         PAGE_BOILER_BURNER,
         SECTION_CONFIGURATION,
         FIELD_INTERVAL,
-        ("BuIntFeedTime", "BuIntBreakTime", "BuIntAirPwr"),
+        ("interval_feed_time", "interval_break_time", "interval_air"),
     ),
     (
         PAGE_BOILER_BURNER,
         SECTION_CONFIGURATION,
         FIELD_FEEDER,
-        ("BuOptFdrEff", "BuOptFdrFTime"),
+        ("feeder_efficiency", "max_feed_time"),
     ),
     (
         PAGE_BOILER_BURNER,
         SECTION_CONFIGURATION,
         FIELD_BOILER_POWER,
-        ("BuOptPwr",),
+        ("boiler_power",),
     ),
     # CWU / Bufor — sensory i stany
     (
         PAGE_DHW_BUFFER,
         SECTION_SENSORS,
         FIELD_BUFFER,
-        ("DevStatus_outBuffer", "D201", "D202", "D203", "D204"),
+        (
+            "buffer_pump",
+            "buffer_temp_top",
+            "buffer_temp_bottom",
+            "buffer_temp_setpoint",
+            "buffer_hysteresis",
+        ),
     ),
     (
         PAGE_DHW_BUFFER,
         SECTION_SENSORS,
         FIELD_DHW,
-        ("DevStatus_outDHW", "DHWTempAct"),
+        ("dhw_pump", "dhw_temp_current"),
     ),
-    (PAGE_DHW_BUFFER, SECTION_SENSORS, FIELD_DHWC, ("DevStatus_outCirc",)),
+    (PAGE_DHW_BUFFER, SECTION_SENSORS, FIELD_DHWC, ("dhwc_pump",)),
     # CWU / Bufor — konfiguracja
     (
         PAGE_DHW_BUFFER,
         SECTION_CONFIGURATION,
         FIELD_BUFFER,
-        ("D200", "D203", "D204"),
+        ("buffer", "buffer_temp_setpoint", "buffer_hysteresis"),
     ),
     (
         PAGE_DHW_BUFFER,
         SECTION_CONFIGURATION,
         FIELD_DHW,
-        ("DHWMode", "DHWTempCmd", "DHWHist", "DHWOverH", "DHWPriority"),
+        ("dhw_mode", "dhw_temp_setpoint", "dhw_hysteresis", "dhw_overshoot", "dhw_priority"),
     ),
     (
         PAGE_DHW_BUFFER,
         SECTION_CONFIGURATION,
         FIELD_DHWC,
-        ("DHWCMode", "DHWCTempON", "DHWCWork", "DHWCBrake", "DHWCAlwaysON"),
+        ("dhwc_mode", "dhwc_temp_on", "dhwc_work_time", "dhwc_break_time", "dhwc_always_on"),
     ),
     # Obieg CO1 — sensory i stany
     (
         PAGE_CH1,
         SECTION_SENSORS,
         FIELD_CIRCUIT,
-        ("DevStatus_outCH1", "C006", "C007", "CH1MixTempAct"),
+        ("ch1_pump", "ch1_mixer_supply_temp", "ch1_mixer_target_temp"),
     ),
-    (PAGE_CH1, SECTION_SENSORS, FIELD_MIXER, ("C001", "CH1MixValueAct")),
+    (PAGE_CH1, SECTION_SENSORS, FIELD_MIXER, ("ch1_mixer_opening",)),
     (
         PAGE_CH1,
         SECTION_SENSORS,
         FIELD_ROOM,
-        ("C008", "C009", "CH1RoomTempAct", "CH1RoomTempCmd"),
+        ("ch1_room_temp", "ch1_room_target_temp"),
     ),
     # Obieg CO1 — konfiguracja
-    (PAGE_CH1, SECTION_CONFIGURATION, FIELD_WORK_MODE, ("C012", "CH1Mode")),
+    (PAGE_CH1, SECTION_CONFIGURATION, FIELD_WORK_MODE, ("ch1_mode",)),
     (
         PAGE_CH1,
         SECTION_CONFIGURATION,
         FIELD_MIXER,
         (
-            "C020",
-            "C022",
-            "C023",
-            "C024",
-            "C025",
-            "CH1MixActive",
-            "CH1MixValueMin",
-            "CH1MixValueMax",
-            "CH1MixGain",
-            "CH1MixPeriod",
+            "ch1_mixer",
+            "ch1_mixer_opening_min",
+            "ch1_mixer_opening_max",
+            "ch1_mixer_gain",
+            "ch1_mixer_stabilization_time",
         ),
     ),
     (
@@ -217,91 +227,121 @@ ENTITY_LAYOUT = (
         SECTION_CONFIGURATION,
         FIELD_TEMPERATURES,
         (
-            "C027",
-            "C028",
-            "C029",
-            "C046",
-            "CH1MixTempBase",
-            "CH1MixTempMin",
-            "CH1MixTempMax",
+            "ch1_mixer_temp_setpoint",
+            "ch1_mixer_temp_min",
+            "ch1_mixer_temp_max",
+            "ch1_mixer_temp_reduction",
         ),
     ),
     (
         PAGE_CH1,
         SECTION_CONFIGURATION,
         FIELD_ROOM,
-        (
-            "C016",
-            "C013",
-            "C014",
-            "C015",
-            "CH1RoomMode",
-            "CH1RoomTempCom",
-            "CH1RoomTempEco",
-            "CH1RoomHist",
-        ),
+        ("ch1_room_mode", "ch1_room_comfort_temp", "ch1_room_eco_temp", "ch1_room_hysteresis"),
     ),
     (
         PAGE_CH1,
         SECTION_CONFIGURATION,
         FIELD_WEATHER,
-        ("C018", "C040", "WeaCorr", "WeaTempStopCH1"),
+        ("ch1_weather_correction", "weather_correction", "ch1_weather_stop_temp"),
     ),
     (
         PAGE_CH1,
         SECTION_CONFIGURATION,
         FIELD_RETURN,
-        ("C031", "C030", "CH1ReturnProtAct", "CH1ReturnTempCmd"),
+        ("ch1_return_protection", "ch1_return_temp_min"),
     ),
     # Obieg CO2 — sensory i stany
-    (PAGE_CH2, SECTION_SENSORS, FIELD_CIRCUIT, ("DevStatus_outCH2", "C106", "C107")),
-    (PAGE_CH2, SECTION_SENSORS, FIELD_MIXER, ("C101",)),
-    (PAGE_CH2, SECTION_SENSORS, FIELD_ROOM, ("C108", "C109")),
+    (
+        PAGE_CH2,
+        SECTION_SENSORS,
+        FIELD_CIRCUIT,
+        ("ch2_pump", "ch2_mixer_supply_temp", "ch2_mixer_target_temp"),
+    ),
+    (PAGE_CH2, SECTION_SENSORS, FIELD_MIXER, ("ch2_mixer_opening",)),
+    (PAGE_CH2, SECTION_SENSORS, FIELD_ROOM, ("ch2_room_temp", "ch2_room_target_temp")),
     # Obieg CO2 — konfiguracja
-    (PAGE_CH2, SECTION_CONFIGURATION, FIELD_WORK_MODE, ("C112", "CH2Mode")),
+    (PAGE_CH2, SECTION_CONFIGURATION, FIELD_WORK_MODE, ("ch2_mode",)),
     (
         PAGE_CH2,
         SECTION_CONFIGURATION,
         FIELD_MIXER,
-        ("C120", "C122", "C123", "C124", "C125"),
+        (
+            "ch2_mixer",
+            "ch2_mixer_opening_min",
+            "ch2_mixer_opening_max",
+            "ch2_mixer_gain",
+            "ch2_mixer_stabilization_time",
+        ),
     ),
     (
         PAGE_CH2,
         SECTION_CONFIGURATION,
         FIELD_TEMPERATURES,
-        ("C127", "C128", "C129", "C146"),
+        (
+            "ch2_mixer_temp_setpoint",
+            "ch2_mixer_temp_min",
+            "ch2_mixer_temp_max",
+            "ch2_mixer_temp_reduction",
+        ),
     ),
-    (PAGE_CH2, SECTION_CONFIGURATION, FIELD_ROOM, ("C116", "C113", "C114", "C115")),
+    (
+        PAGE_CH2,
+        SECTION_CONFIGURATION,
+        FIELD_ROOM,
+        ("ch2_room_mode", "ch2_room_comfort_temp", "ch2_room_eco_temp", "ch2_room_hysteresis"),
+    ),
     (
         PAGE_CH2,
         SECTION_CONFIGURATION,
         FIELD_WEATHER,
-        ("C118", "C140", "WeaTempStopCH2"),
+        ("ch2_weather_correction", "ch2_weather_stop_temp"),
     ),
     # Obieg CO3 — sensory i stany
-    (PAGE_CH3, SECTION_SENSORS, FIELD_CIRCUIT, ("DevStatus_outCH3", "C206", "C207")),
-    (PAGE_CH3, SECTION_SENSORS, FIELD_MIXER, ("C201",)),
-    (PAGE_CH3, SECTION_SENSORS, FIELD_ROOM, ("C208", "C209")),
+    (
+        PAGE_CH3,
+        SECTION_SENSORS,
+        FIELD_CIRCUIT,
+        ("ch3_pump", "ch3_mixer_supply_temp", "ch3_mixer_target_temp"),
+    ),
+    (PAGE_CH3, SECTION_SENSORS, FIELD_MIXER, ("ch3_mixer_opening",)),
+    (PAGE_CH3, SECTION_SENSORS, FIELD_ROOM, ("ch3_room_temp", "ch3_room_target_temp")),
     # Obieg CO3 — konfiguracja
-    (PAGE_CH3, SECTION_CONFIGURATION, FIELD_WORK_MODE, ("C212",)),
+    (PAGE_CH3, SECTION_CONFIGURATION, FIELD_WORK_MODE, ("ch3_mode",)),
     (
         PAGE_CH3,
         SECTION_CONFIGURATION,
         FIELD_MIXER,
-        ("C220", "C222", "C223", "C224", "C225"),
+        (
+            "ch3_mixer",
+            "ch3_mixer_opening_min",
+            "ch3_mixer_opening_max",
+            "ch3_mixer_gain",
+            "ch3_mixer_stabilization_time",
+        ),
     ),
     (
         PAGE_CH3,
         SECTION_CONFIGURATION,
         FIELD_TEMPERATURES,
-        ("C227", "C228", "C229", "C246"),
+        (
+            "ch3_mixer_temp_setpoint",
+            "ch3_mixer_temp_min",
+            "ch3_mixer_temp_max",
+            "ch3_mixer_temp_reduction",
+        ),
     ),
-    (PAGE_CH3, SECTION_CONFIGURATION, FIELD_ROOM, ("C216", "C213", "C214", "C215")),
+    (
+        PAGE_CH3,
+        SECTION_CONFIGURATION,
+        FIELD_ROOM,
+        ("ch3_room_mode", "ch3_room_comfort_temp", "ch3_room_eco_temp", "ch3_room_hysteresis"),
+    ),
     (
         PAGE_CH3,
         SECTION_CONFIGURATION,
         FIELD_WEATHER,
-        ("C218", "C240"),
+        ("ch3_weather_correction", "ch3_weather_stop_temp"),
     ),
 )
 
@@ -310,6 +350,14 @@ _KEY_LAYOUT = {
     for layout_index, (page, section_name, field, keys) in enumerate(ENTITY_LAYOUT)
     for key_index, key in enumerate(keys)
 }
+
+def _layout_identifier(identifier: str) -> str:
+    """Uzupełnia opisowy identyfikator o numer obiegu."""
+    key, placeholders = entity_translation(identifier)
+    if number := placeholders.get("number"):
+        return f"ch{number}_{key.removeprefix('ch_')}"
+    return key
+
 
 @dataclass(frozen=True)
 class EntityChoice:
@@ -330,6 +378,11 @@ class EntityChoice:
         return make_selection_id(self.platform, self.key)
 
     @property
+    def layout_id(self) -> str:
+        """Zwraca opisowy identyfikator encji używany w układzie formularza."""
+        return _layout_identifier(self.translation_key or self.unique_suffix)
+
+    @property
     def option_id(self) -> str:
         """Zwraca wspólny klucz etykiety opcji formularza."""
         return selection_translation_key(self.translation_key or self.unique_suffix)
@@ -347,7 +400,7 @@ def existing_buffer_sensor_keys(
     registry = er.async_get(hass)
     return frozenset(
         key
-        for key in ("D203", "D204")
+        for key in BUFFER_SETTING_KEYS
         if registry.async_get_entity_id(
             "sensor",
             DOMAIN,
@@ -413,15 +466,15 @@ def initialize_entity_selection(
 
 
 def entity_location(
-    platform: str, key: str
+    platform: str, identifier: str
 ) -> tuple[str, str, str, tuple[int, int]] | None:
-    """Zwraca położenie encji jawnie przypisanej do formularza."""
+    """Zwraca położenie encji na podstawie jej identyfikatora opisowego."""
     platform_section = (
         SECTION_SENSORS
         if platform in {"sensor", "binary_sensor"}
         else SECTION_CONFIGURATION
     )
-    layout = _KEY_LAYOUT.get((platform_section, key))
+    layout = _KEY_LAYOUT.get((platform_section, _layout_identifier(identifier)))
     if layout is None:
         return None
     page, section_name, field, layout_index, key_index = layout

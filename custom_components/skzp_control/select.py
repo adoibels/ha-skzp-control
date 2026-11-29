@@ -21,8 +21,8 @@ from .const import DOMAIN
 from .device import DEFAULT_DEVICE_MODEL, build_device_info
 from .entity_layout import is_entity_enabled
 from .parameter_resolver import (
-    get_parameter_value,
     is_parameter_definition_supported,
+    parameter_candidates,
     resolve_parameter_key,
     resolve_parameter_write_key,
 )
@@ -77,20 +77,102 @@ ROOM_MODES_TEXT = {
     "timer": "Timer",
 }
 
-_MODE_MAP_BY_DATA_KEY = {
-    "C012": CH_MODES_NUMERIC,
-    "CH1Mode": CH_MODES_TEXT,
-    "C112": CH_MODES_NUMERIC,
-    "CH2Mode": CH_MODES_TEXT,
-    "C016": ROOM_MODES_NUMERIC,
-    "CH1RoomMode": ROOM_MODES_TEXT,
-}
+@dataclass(frozen=True)
+class ModeSelectDescription:
+    """Definicja encji wyboru."""
 
-_MODE_ALIAS_FAMILIES = (
-    ("C012", "CH1Mode"),
-    ("C112", "CH2Mode"),
-    ("C016", "CH1RoomMode"),
-)
+    unique_suffix: str
+    data_key: str
+    icon: str
+    modes: dict[str, str]
+
+
+
+SELECT_DESCRIPTIONS = [
+    ModeSelectDescription(
+        "burner_mode",
+        "BuMode",
+        "mdi:fire",
+        BURNER_MODES,
+    ),
+    ModeSelectDescription(
+        "dhw_mode",
+        "DHWMode",
+        "mdi:water",
+        DHW_MODES,
+    ),
+    ModeSelectDescription(
+        "dhwc_mode",
+        "DHWCMode",
+        "mdi:water-sync",
+        DHWC_MODES,
+    ),
+    ModeSelectDescription(
+        "boiler_mode",
+        "K006",
+        "mdi:water-boiler",
+        BOILER_MODES,
+    ),
+    ModeSelectDescription(
+        "ch1_mode",
+        "C012",
+        "mdi:pump",
+        CH_MODES_NUMERIC,
+    ),
+    ModeSelectDescription(
+        "ch1_room_mode",
+        "C016",
+        "mdi:home-thermometer-outline",
+        ROOM_MODES_NUMERIC,
+    ),
+    ModeSelectDescription(
+        "ch2_mode",
+        "C112",
+        "mdi:pump",
+        CH_MODES_NUMERIC,
+    ),
+    ModeSelectDescription(
+        "ch2_room_mode",
+        "C116",
+        "mdi:home-thermometer-outline",
+        ROOM_MODES_NUMERIC,
+    ),
+    ModeSelectDescription(
+        "ch3_mode",
+        "C212",
+        "mdi:pump",
+        CH_MODES_NUMERIC,
+    ),
+    ModeSelectDescription(
+        "ch3_room_mode",
+        "C216",
+        "mdi:home-thermometer-outline",
+        ROOM_MODES_NUMERIC,
+    ),
+    ModeSelectDescription(
+        "ch1_mode",
+        "CH1Mode",
+        "mdi:pump",
+        CH_MODES_TEXT,
+    ),
+    ModeSelectDescription(
+        "ch2_mode",
+        "CH2Mode",
+        "mdi:pump",
+        CH_MODES_TEXT,
+    ),
+    ModeSelectDescription(
+        "ch1_room_mode",
+        "CH1RoomMode",
+        "mdi:home-thermometer-outline",
+        ROOM_MODES_TEXT,
+    ),
+]
+
+_MODES_BY_KEY = {
+    description.data_key: description.modes for description in SELECT_DESCRIPTIONS
+}
+SELECT_KEYS = frozenset(_MODES_BY_KEY)
 
 
 def _modes_for_value(
@@ -100,117 +182,19 @@ def _modes_for_value(
     default_modes: dict[str, str],
 ) -> dict[str, str]:
     """Dobiera opcje do nazwy i wartości używanej przez sterownik."""
-    family = next(
-        (keys for keys in _MODE_ALIAS_FAMILIES if requested_key in keys),
-        None,
-    )
-    if family is None:
+    candidates = parameter_candidates(requested_key)
+    if len(candidates) == 1:
         return default_modes
 
     raw_text = str(raw_value).strip()
-    for key in family:
-        modes = _MODE_MAP_BY_DATA_KEY[key]
-        if raw_text in modes.values():
+    for key in candidates:
+        modes = _MODES_BY_KEY.get(key)
+        if modes is not None and raw_text in modes.values():
             return modes
 
-    return _MODE_MAP_BY_DATA_KEY.get(resolved_key, default_modes)
+    return _MODES_BY_KEY.get(resolved_key, default_modes)
 
 
-@dataclass(frozen=True)
-class ModeSelectDescription:
-    """Definicja encji wyboru."""
-
-    data_key: str
-    unique_suffix: str
-    icon: str
-    modes: dict[str, str]
-
-
-
-SELECT_DESCRIPTIONS = [
-    ModeSelectDescription(
-        "BuMode",
-        "burner_mode",
-        "mdi:fire",
-        BURNER_MODES,
-    ),
-    ModeSelectDescription(
-        "DHWMode",
-        "dhw_mode",
-        "mdi:water",
-        DHW_MODES,
-    ),
-    ModeSelectDescription(
-        "DHWCMode",
-        "dhwc_mode",
-        "mdi:water-sync",
-        DHWC_MODES,
-    ),
-    ModeSelectDescription(
-        "K006",
-        "boiler_mode",
-        "mdi:water-boiler",
-        BOILER_MODES,
-    ),
-    ModeSelectDescription(
-        "C012",
-        "ch1_mode",
-        "mdi:pump",
-        CH_MODES_NUMERIC,
-    ),
-    ModeSelectDescription(
-        "C016",
-        "ch1_room_mode",
-        "mdi:home-thermometer-outline",
-        ROOM_MODES_NUMERIC,
-    ),
-    ModeSelectDescription(
-        "C112",
-        "ch2_mode",
-        "mdi:pump",
-        CH_MODES_NUMERIC,
-    ),
-    ModeSelectDescription(
-        "C116",
-        "ch2_room_mode",
-        "mdi:home-thermometer-outline",
-        ROOM_MODES_NUMERIC,
-    ),
-    ModeSelectDescription(
-        "C212",
-        "ch3_mode",
-        "mdi:pump",
-        CH_MODES_NUMERIC,
-    ),
-    ModeSelectDescription(
-        "C216",
-        "ch3_room_mode",
-        "mdi:home-thermometer-outline",
-        ROOM_MODES_NUMERIC,
-    ),
-    ModeSelectDescription(
-        "CH1Mode",
-        "ch1_mode",
-        "mdi:pump",
-        CH_MODES_TEXT,
-    ),
-    ModeSelectDescription(
-        "CH2Mode",
-        "ch2_mode",
-        "mdi:pump",
-        CH_MODES_TEXT,
-    ),
-    ModeSelectDescription(
-        "CH1RoomMode",
-        "ch1_room_mode",
-        "mdi:home-thermometer-outline",
-        ROOM_MODES_TEXT,
-    ),
-]
-
-SELECT_KEYS = frozenset(
-    description.data_key for description in SELECT_DESCRIPTIONS
-)
 def get_select_descriptions(
     model: str,
 ) -> list[ModeSelectDescription]:
@@ -303,11 +287,9 @@ class SkzpModeSelect(PendingChangeMixin, SelectEntity):
     @callback
     def _handle_data_update(self, _event: Event | None) -> None:
         """Aktualizuje wybraną opcję na podstawie danych sterownika."""
-        resolved_key = resolve_parameter_key(
-            self._client.data,
-            self._data_key,
-        )
-        raw_value = get_parameter_value(self._client.data, self._data_key)
+        data = self._client.data
+        resolved_key = resolve_parameter_key(data, self._data_key)
+        raw_value = data.get(resolved_key)
         modes = _modes_for_value(
             self._data_key,
             resolved_key,

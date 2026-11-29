@@ -6,6 +6,14 @@ from collections.abc import Mapping
 from typing import Any
 
 
+_CH1_RETURN_TEMP_WRITE_KEY = "CH1ReturnTempCmd"
+_CH1_RETURN_PROTECTION_WRITE_KEY = "CH1ReturnProtAct"
+_CH1_RETURN_TEMP_KEYS = ("C030", _CH1_RETURN_TEMP_WRITE_KEY)
+_CH1_RETURN_PROTECTION_KEYS = ("C031", _CH1_RETURN_PROTECTION_WRITE_KEY)
+_CH1_MODE_C_KEY = "C012"
+_CH1_MODE_TEXT_KEY = "CH1Mode"
+_CH1_MODE_KEYS = (_CH1_MODE_C_KEY, _CH1_MODE_TEXT_KEY)
+
 # Nazwy używane zamiennie w ramkach różnych wersji sterowników.
 PARAMETER_ALIAS_GROUPS = (
     ("BuTempAct", "B016"),
@@ -15,7 +23,7 @@ PARAMETER_ALIAS_GROUPS = (
     ("C007", "CH1MixTempCmd"),
     ("C008", "CH1RoomTempAct"),
     ("C009", "CH1RoomTempCmd"),
-    ("C012", "CH1Mode"),
+    _CH1_MODE_KEYS,
     ("C112", "CH2Mode"),
     ("C013", "CH1RoomTempCom"),
     ("C014", "CH1RoomTempEco"),
@@ -30,8 +38,8 @@ PARAMETER_ALIAS_GROUPS = (
     ("C027", "CH1MixTempBase"),
     ("C028", "CH1MixTempMin"),
     ("C029", "CH1MixTempMax"),
-    ("C030", "CH1ReturnTempCmd"),
-    ("C031", "CH1ReturnProtAct"),
+    _CH1_RETURN_TEMP_KEYS,
+    _CH1_RETURN_PROTECTION_KEYS,
     ("C040", "WeaTempStopCH1"),
     ("C140", "WeaTempStopCH2"),
 )
@@ -98,23 +106,23 @@ def resolve_parameter_key(data: Mapping[str, Any], key: str) -> str:
 
 def resolve_parameter_write_key(data: Mapping[str, Any], key: str) -> str:
     """Wybiera nazwę parametru przyjmowaną przez sterownik przy zapisie."""
-    if key in parameter_candidates("C030"):
-        return "CH1ReturnTempCmd"
-    if key in parameter_candidates("C031"):
-        return "CH1ReturnProtAct"
-    if key in parameter_candidates("C012"):
-        value = data.get("C012")
+    if key in _CH1_RETURN_TEMP_KEYS:
+        return _CH1_RETURN_TEMP_WRITE_KEY
+    if key in _CH1_RETURN_PROTECTION_KEYS:
+        return _CH1_RETURN_PROTECTION_WRITE_KEY
+    if key in _CH1_MODE_KEYS:
+        value = data.get(_CH1_MODE_C_KEY)
         if (
             value is not None
             and str(value).strip().casefold() in _CH1_MODE_ALIAS_VALUES
         ):
-            return "CH1Mode"
+            return _CH1_MODE_TEXT_KEY
     return resolve_parameter_key(data, key)
 
 
 def resolve_parameter_write_value(key: str, value: str) -> str:
     """Przelicza stan liczbowy ochrony powrotu na wartość komendy."""
-    if key == "CH1ReturnProtAct":
+    if key == _CH1_RETURN_PROTECTION_WRITE_KEY:
         return {"1": "On", "0": "Off"}.get(value, value)
     return value
 

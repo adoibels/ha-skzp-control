@@ -60,7 +60,7 @@ def build_entity_choices(
         unique_suffix: str,
         translation_key: str | None = None,
     ) -> None:
-        location = entity_location(platform, key)
+        location = entity_location(platform, translation_key or unique_suffix)
         if location is None:
             _LOGGER.debug(
                 "Supported entity missing from ENTITY_LAYOUT: %s:%s",

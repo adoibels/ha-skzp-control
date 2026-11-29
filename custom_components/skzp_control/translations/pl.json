@@ -904,16 +904,19 @@
         "name": "Kocioł Temp. spalin"
       },
       "oxygen": {
-        "name": "Analizator Tlen"
+        "name": "Kocioł Tlen"
       },
       "flame_sensor": {
-        "name": "Palnik Foto"
+        "name": "Foto"
       },
       "boiler_reduced_setpoint": {
         "name": "Kocioł Temp. obniżenia"
       },
       "boiler_power_current": {
         "name": "Kocioł Moc"
+      },
+      "fuel_input_power": {
+        "name": "Kocioł Moc z paliwa"
       },
       "fan_power": {
         "name": "Wentylator Moc"
@@ -923,6 +926,9 @@
       },
       "fuel_remaining": {
         "name": "Paliwo Pozostałe"
+      },
+      "fuel_time_remaining": {
+        "name": "Paliwo Pozostały czas"
       },
       "fuel_consumption_total": {
         "name": "Zużycie całkowite"
@@ -1046,9 +1052,11 @@
         "flame_sensor": "Foto",
         "boiler_reduced_setpoint": "Temp. zadana po obniżeniu",
         "boiler_power_current": "Moc kotła",
+        "fuel_input_power": "Moc z paliwa",
         "fan_power": "Moc wentylatora",
         "fuel_capacity": "Pojemność zasobnika",
         "fuel_remaining": "Pozostałe",
+        "fuel_time_remaining": "Pozostały czas",
         "fuel_consumption_total": "Zużycie całkowite",
         "fuel_consumption_daily": "Zużycie dobowe",
         "fuel_consumption_rate": "Zużycie chwilowe",

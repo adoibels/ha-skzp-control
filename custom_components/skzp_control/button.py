@@ -18,26 +18,26 @@ _LOGGER = logging.getLogger(__name__)
 class CommandButtonDescription:
     """Opis przycisku wysyłającego pojedyncze polecenie do sterownika."""
 
-    command: str
     unique_suffix: str
+    command: str
     icon: str
     entity_category: EntityCategory | None = None
 
 
 COMMAND_BUTTONS = (
     CommandButtonDescription(
-        "Cmd_BurnerStart",
         "burner_start",
+        "Cmd_BurnerStart",
         "mdi:fire",
     ),
     CommandButtonDescription(
-        "Cmd_BurnerStop",
         "burner_stop",
+        "Cmd_BurnerStop",
         "mdi:fire-off",
     ),
     CommandButtonDescription(
-        "Cmd_AlarmsReset",
         "alarms_reset",
+        "Cmd_AlarmsReset",
         "mdi:alert-remove-outline",
         EntityCategory.DIAGNOSTIC,
     ),

@@ -1,15 +1,21 @@
 """Testy metadanych dekodera sensorów i przeliczania wartości."""
+import ast
 import math
 import json
 import re
 from string import Formatter
 import unittest
-from helpers import load_function, definition_modules, translation_strings
+from helpers import load_function, load_functions, definition_modules, translation_strings
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import AsyncMock, Mock, patch
 
 import support
 from skzp_control import localization
+from skzp_control.entity_layout import entity_location
+from skzp_control.parameter_resolver import (
+    get_parameter_value,
+    is_parameter_supported,
+)
 from skzp_control.value_decoder import (
     decode_alarms, decode_devstatus_fan, decode_devstatus_mode,
     decode_devstatus_power, get_active_alarms,
@@ -111,7 +117,7 @@ class TranslationTests(unittest.TestCase):
         raw = {language: json.loads((support.ROOT / f'translations/{language}.json').read_text(encoding='utf-8'))
                    for language in ('pl', 'en')}
         strings = {language: translation_strings(language) for language in raw}
-        self.assertEqual(len(raw['en']['selector']['entity_selection']['options']), 69)
+        self.assertEqual(len(raw['en']['selector']['entity_selection']['options']), 71)
         def flatten(value, prefix):
             result = {}
             for key, item in value.items():
@@ -172,7 +178,228 @@ class TranslationTests(unittest.TestCase):
                 self.assertIn('profile_settings', value['options']['step'])
 
 
+class FuelTimeSensorTests(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        metadata = definition_modules()['skzp_control.sensors_map'].SENSOR_MAP
+        self.now = 100_000.0
+        class SensorBoundary(SimpleNamespace):
+            async def async_added_to_hass(self):
+                self._handle_data_update(None)
+
+        env = dict(
+            SkzpSensor=SensorBoundary, RestoreEntity=object, math=math,
+            callback=lambda function: function,
+            time=lambda: self.now,
+            RestoredExtraData=lambda data: SimpleNamespace(as_dict=lambda: data),
+            SENSOR_MAP=metadata, get_parameter_value=get_parameter_value,
+            decode_devstatus_mode=decode_devstatus_mode,
+        )
+        load_function('sensor.py', '_fuel_number', env)
+        SensorBoundary._mark_unavailable = load_function('sensor.py', '_mark_unavailable', env)
+        path = support.ROOT / 'sensor.py'
+        tree = ast.parse(path.read_text(encoding='utf-8'))
+        tree.body = [
+            node for node in tree.body
+            if isinstance(node, ast.ImportFrom) and node.module == '__future__'
+            or isinstance(node, ast.ClassDef) and node.name == 'SkzpFuelTimeSensor'
+        ]
+        exec(compile(tree, str(path), 'exec'), env)
+        self.sensor_class = env['SkzpFuelTimeSensor']
+
+    def sensor(self, raw, daily, mode='PRA', restored=None):
+        return self.sensor_class(
+            _client=SimpleNamespace(
+                data={'B062': raw, 'Bu24hFuel': daily, 'DevStatus': mode}, available=True
+            ),
+            async_get_last_extra_data=AsyncMock(return_value=restored),
+            async_write_ha_state=Mock(),
+        )
+
+    def test_fuel_time_estimate_uses_daily_consumption(self):
+        for raw, daily, expected, available in (
+            ('250', '1000', 2.5, True),
+            ('125', '400', 3.125, True),
+            ('0', '0', 0.0, True),
+            ('-20', '1000', 0.0, True),
+            ('250', '0', None, True),
+            ('250', '-100', None, True),
+            ('250', None, None, True),
+            ('250', 'nan', None, True),
+            ('250', 'inf', None, True),
+            ('', '1000', None, False),
+            ('inf', '1000', None, False),
+        ):
+            with self.subTest(raw=raw, daily=daily):
+                sensor = self.sensor(raw, daily)
+                sensor._handle_data_update(None)
+                self.assertEqual(sensor._attr_native_value, expected)
+                self.assertEqual(sensor._attr_available, available)
+
+    async def test_fuel_time_survives_inactive_modes_and_restart(self):
+        sensor = self.sensor('250', '1000')
+        await sensor.async_added_to_hass()
+        self.assertEqual(sensor._attr_native_value, 2.5)
+        for mode, daily in (
+            ('PAU', '950'), ('WYG', '850'), ('STO', '100'), ('OFF', '0'),
+        ):
+            with self.subTest(mode=mode):
+                self.now += 3600
+                sensor._client.data.update(DevStatus=mode, Bu24hFuel=daily)
+                sensor._handle_data_update(None)
+                self.assertEqual(sensor._attr_native_value, 2.5)
+
+        restarted = self.sensor('500', '0', 'STO', sensor.extra_restore_state_data)
+        await restarted.async_added_to_hass()
+        self.assertEqual(restarted._attr_native_value, 5.0)
+        restarted._client.data.update(DevStatus='ROZ', Bu24hFuel='10')
+        restarted._handle_data_update(None)
+        self.assertEqual(restarted._attr_native_value, 5.0)
+
+        self.now += 2 * 3600
+        resumed = self.sensor('500', '200', 'PRA', restarted.extra_restore_state_data)
+        await resumed.async_added_to_hass()
+        self.assertAlmostEqual(resumed._attr_native_value, 4.47761194)
+
+        self.now += 4 * 3600
+        resumed._client.data['Bu24hFuel'] = '500'
+        resumed._handle_data_update(None)
+        self.assertEqual(resumed._attr_native_value, 4.0)
+
+        self.now += 18 * 3600
+        resumed._client.data['Bu24hFuel'] = '2000'
+        resumed._handle_data_update(None)
+        self.assertEqual(resumed._attr_native_value, 2.5)
+        resumed._client.available = False
+        resumed._handle_data_update(None)
+        self.assertFalse(resumed._attr_available)
+
+    def test_fuel_time_smooths_increases_and_decreases_during_normal_operation(self):
+        for raw_daily, hourly_rate, two_hour_rate in (
+            ('2385', 26.175, 25.0125),
+            ('3200', 30.25, 31.125),
+        ):
+            with self.subTest(raw_daily=raw_daily):
+                sensor = self.sensor('783', '2850')
+                sensor._handle_data_update(None)
+                self.now += 3
+                sensor._client.data['Bu24hFuel'] = raw_daily
+                sensor._handle_data_update(None)
+                self.assertAlmostEqual(sensor._attr_native_value, 78.3 / 28.5)
+
+                self.now += 3600
+                sensor._handle_data_update(None)
+                self.assertAlmostEqual(sensor._attr_native_value, 78.3 / hourly_rate)
+                self.now += 3600
+                sensor._handle_data_update(None)
+                self.assertAlmostEqual(sensor._attr_native_value, 78.3 / two_hour_rate)
+
+    async def test_fuel_time_keeps_saved_consumption_during_stop_and_resumes_smoothing(self):
+        sensor = self.sensor('783', '2850')
+        sensor._handle_data_update(None)
+        estimate_before_stop = sensor._attr_native_value
+        sensor._client.data.update(DevStatus='STO', Bu24hFuel='2385')
+        sensor._handle_data_update(None)
+
+        self.now += 6 * 3600
+        sensor._client.data['DevStatus'] = 'PRA'
+        sensor._handle_data_update(None)
+        self.assertEqual(sensor._attr_native_value, estimate_before_stop)
+
+        sensor._client.data['B062'] = '793'
+        sensor._handle_data_update(None)
+        self.assertAlmostEqual(sensor._attr_native_value, 79.3 / 28.5)
+
+        self.now += 3600
+        sensor._handle_data_update(None)
+        self.assertAlmostEqual(sensor._attr_native_value, 79.3 / 26.175)
+
+        self.now += 3600
+        restarted = self.sensor('793', '2385', 'MOD', sensor.extra_restore_state_data)
+        await restarted.async_added_to_hass()
+        self.assertAlmostEqual(restarted._attr_native_value, 79.3 / 26.175)
+
+        self.now += 3600
+        restarted._handle_data_update(None)
+        self.assertAlmostEqual(restarted._attr_native_value, 79.3 / 25.0125)
+
+    async def test_fuel_time_resumes_smoothing_after_gap_without_stop_status(self):
+        for restart in (False, True):
+            with self.subTest(restart=restart):
+                sensor = self.sensor('783', '2850')
+                sensor._handle_data_update(None)
+                original_estimate = sensor._attr_native_value
+
+                if restart:
+                    self.now += 3 * 3600
+                    sensor = self.sensor('783', '2385', 'PRA', sensor.extra_restore_state_data)
+                    await sensor.async_added_to_hass()
+                else:
+                    sensor._client.available = False
+                    sensor._handle_data_update(None)
+                    self.now += 3 * 3600
+                    sensor._client.available = True
+                    sensor._client.data.update(Bu24hFuel='2385', DevStatus='')
+                    sensor._handle_data_update(None)
+                    sensor._client.data['DevStatus'] = 'PRA'
+
+                self.assertEqual(sensor._attr_native_value, original_estimate)
+                self.now += 3600
+                sensor._handle_data_update(None)
+                self.assertAlmostEqual(sensor._attr_native_value, 78.3 / 26.175)
+                self.now += 3600
+                sensor._handle_data_update(None)
+                self.assertAlmostEqual(sensor._attr_native_value, 78.3 / 25.0125)
+
+    def test_fuel_time_without_history_needs_three_hours_of_new_burn(self):
+        sensor = self.sensor('240', '0', 'STO')
+        sensor._handle_data_update(None)
+        sensor._client.data.update(DevStatus='ROZ', Bu24hFuel='10')
+        sensor._handle_data_update(None)
+
+        self.now += 3 * 3600 - 1
+        sensor._client.data.update(DevStatus='PRA', Bu24hFuel='150')
+        sensor._handle_data_update(None)
+        self.assertTrue(sensor._attr_available)
+        self.assertIsNone(sensor._attr_native_value)
+        self.now += 1
+        sensor._handle_data_update(None)
+        self.assertEqual(sensor._attr_native_value, 2.0)
+
+
 class SensorDecoderTests(unittest.TestCase):
+    def test_calculated_fuel_sensors_are_selectable_only_with_both_source_fields(self):
+        metadata = definition_modules()['skzp_control.sensors_map'].SENSOR_MAP
+        env = dict(
+            SENSOR_MAP=metadata,
+            is_parameter_supported=is_parameter_supported,
+        )
+        load_functions('sensor.py', {'_raw_data_source_key', 'is_sensor_supported'}, env)
+        for key, first, second, group in (
+            ('fuel_time_remaining', 'B062', 'Bu24hFuel', 'fuel'),
+            ('fuel_input_power', 'BuActualFuel', 'BuFuelCaloric', 'boiler'),
+        ):
+            with self.subTest(key=key):
+                self.assertFalse(env['is_sensor_supported']({first: '250'}, key))
+                self.assertFalse(env['is_sensor_supported']({second: '1000'}, key))
+                self.assertTrue(env['is_sensor_supported']({first: '250', second: '0'}, key))
+                self.assertEqual(env['_raw_data_source_key'](key), first)
+                self.assertEqual(entity_location('sensor', key)[:3], ('boiler_burner', 'sensors', group))
+
+    def test_fuel_input_power_uses_raw_calorific_value_and_instant_consumption(self):
+        env = dict(
+            SENSOR_MAP=definition_modules()['skzp_control.sensors_map'].SENSOR_MAP,
+            get_parameter_value=get_parameter_value,
+            math=math,
+        )
+        load_function('sensor.py', '_fuel_number', env)
+        power = load_function('sensor.py', '_fuel_input_power', env)
+        client = SimpleNamespace(data={'BuFuelCaloric': '69', 'BuFuelCorr': '40'})
+        self.assertAlmostEqual(power(client, '75'), 5.175)
+        self.assertEqual(power(client, '0'), 0)
+        self.assertIsNone(power(client, '-1'))
+        client.data['BuFuelCaloric'] = ''
+        self.assertIsNone(power(client, '75'))
+
     def test_explicit_decoder_even_if_result_equals_raw(self):
         calls = []
         env = dict(get_parameter_value=lambda data, key:data[key], _raw_data_source_key=lambda key:key,

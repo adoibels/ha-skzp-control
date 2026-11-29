@@ -37,8 +37,8 @@ _LOGGER = logging.getLogger(__name__)
 class ToggleSwitchDescription:
     """Definicja przełącznika."""
 
-    data_key: str
     unique_suffix: str
+    data_key: str
     icon: str
     on_value: str
     off_value: str
@@ -49,7 +49,7 @@ SWITCH_DESCRIPTIONS = (
     # Mieszacze CO1–CO3
     *(
         ToggleSwitchDescription(
-            key, f"ch{circuit}_mixer", "mdi:valve", on_value, off_value
+            f"ch{circuit}_mixer", key, "mdi:valve", on_value, off_value
         )
         for circuit, key, on_value, off_value in (
             (1, "C020", "1", "0"),
@@ -61,7 +61,7 @@ SWITCH_DESCRIPTIONS = (
     # Ochrona powrotu CO1
     *(
         ToggleSwitchDescription(
-            key, "ch1_return_protection", "mdi:arrow-u-left-top", on_value, off_value
+            "ch1_return_protection", key, "mdi:arrow-u-left-top", on_value, off_value
         )
         for key, on_value, off_value in (
             ("C031", "1", "0"),
@@ -70,24 +70,24 @@ SWITCH_DESCRIPTIONS = (
     ),
     # CWU
     ToggleSwitchDescription(
-        "DHWPriority",
         "dhw_priority",
+        "DHWPriority",
         "mdi:priority-high",
         "On",
         "Off",
     ),
     # Cyrkulacja CWU
     ToggleSwitchDescription(
-        "DHWCAlwaysON",
         "dhwc_always_on",
+        "DHWCAlwaysON",
         "mdi:water-sync",
         "On",
         "Off",
     ),
     # Bufor
     ToggleSwitchDescription(
-        "D200",
         "buffer",
+        "D200",
         "mdi:storage-tank-outline",
         "1",
         "0",
@@ -97,6 +97,8 @@ SWITCH_DESCRIPTIONS = (
 SWITCH_KEYS = frozenset(
     description.data_key for description in SWITCH_DESCRIPTIONS
 )
+
+
 def get_switch_descriptions(
     model: str,
     dev_type: Any = None,
@@ -106,7 +108,7 @@ def get_switch_descriptions(
         return ()
     return tuple(
         description for description in SWITCH_DESCRIPTIONS
-        if description.data_key != "D200"
+        if description.unique_suffix != "buffer"
         or supports_buffer_setting_writes(dev_type or model)
     )
 

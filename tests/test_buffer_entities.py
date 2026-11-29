@@ -39,7 +39,10 @@ class BufferTests(unittest.IsolatedAsyncioTestCase):
             supports_fuel_caloric_write=supports_fuel_caloric_write,
             existing_buffer_sensor_keys=existing_buffer_sensor_keys,
             DOMAIN='skzp_control',DIAGNOSTIC_KEYS=set(),
-            get_sensor_descriptions=lambda _: {'D203':{},'D204':{}},
+            get_sensor_descriptions=lambda _: {
+                'D203': {'translation_key': 'buffer_temp_setpoint'},
+                'D204': {'translation_key': 'buffer_hysteresis'},
+            },
             is_sensor_supported=lambda data,key:key in data,
             is_entity_enabled=is_entity_enabled,
             SkzpSensor=lambda client,entry,key,meta:key,
@@ -172,5 +175,5 @@ class BufferSwitchTests(TestCase):
             self.assertEqual(resolve_parameter_write_value("D200", value), value)
         self.assertFalse(is_parameter_definition_supported({}, "D200", {"D200"}))
         self.assertTrue(is_parameter_definition_supported({"D200": "0"}, "D200", {"D200"}))
-        self.assertEqual(entity_location("switch", "D200")[:3],
+        self.assertEqual(entity_location("switch", "buffer")[:3],
                          ("dhw_buffer", "configuration", "buffer"))

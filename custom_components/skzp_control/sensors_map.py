@@ -3,7 +3,13 @@
 from typing import Any
 
 from homeassistant.components.sensor import SensorDeviceClass, SensorStateClass
-from homeassistant.const import PERCENTAGE, UnitOfMass, UnitOfTemperature
+from homeassistant.const import (
+    PERCENTAGE,
+    UnitOfMass,
+    UnitOfPower,
+    UnitOfTemperature,
+    UnitOfTime,
+)
 
 from .value_decoder import (
     DEV_STATUS_MODES,
@@ -15,70 +21,67 @@ from .value_decoder import (
 
 
 def _temperature_sensor(
-    translation_key: str | None = None, *, icon: str = "mdi:thermometer"
+    *controller_keys: str, icon: str = "mdi:thermometer"
 ) -> dict[str, Any]:
     """Tworzy definicję sensora temperatury."""
-    meta = {
+    return {
+        "controller_keys": controller_keys,
         "icon": icon,
         "unit": UnitOfTemperature.CELSIUS,
         "divider": 100,
         "device_class": SensorDeviceClass.TEMPERATURE,
         "state_class": SensorStateClass.MEASUREMENT,
     }
-    if translation_key is not None:
-        meta["translation_key"] = translation_key
-    return meta
 
 
-def _position_sensor(translation_key: str | None = None) -> dict[str, Any]:
+def _position_sensor(*controller_keys: str) -> dict[str, Any]:
     """Tworzy definicję sensora położenia w procentach."""
-    meta = {
+    return {
+        "controller_keys": controller_keys,
         "icon": "mdi:valve",
         "unit": PERCENTAGE,
         "state_class": SensorStateClass.MEASUREMENT,
     }
-    if translation_key is not None:
-        meta["translation_key"] = translation_key
-    return meta
 
 
-
-DIAGNOSTIC_SENSORS: dict[str, dict[str, Any]] = {
-    "Alarms": {
+_DIAGNOSTIC_SENSOR_DEFINITIONS = {
+    "alarms": {
+        "controller_keys": ("Alarms",),
         "decoder": decode_alarms,
         "icon": "mdi:alert-outline",
         "state_class": SensorStateClass.MEASUREMENT,
     },
-    "AlarmsList": {
-        "translation_key": "active_alarms",
+    "active_alarms": {
+        "controller_keys": ("AlarmsList",),
+        "source_keys": ("Alarms",),
         "icon": "mdi:alert-outline",
     },
-    "DevStatus_Mode": {
-        "translation_key": "controller_status",
+    "controller_status": {
+        "controller_keys": ("DevStatus_Mode",),
         "decoder": decode_devstatus_mode,
         "icon": "mdi:state-machine",
         "device_class": SensorDeviceClass.ENUM,
         "options": list(DEV_STATUS_MODES.values()),
     },
-    "TimeStamp": {
+    "timestamp": {
+        "controller_keys": ("TimeStamp",),
         "icon": "mdi:clock-outline",
     },
-    "UpTime": {
+    "uptime": {
+        "controller_keys": ("UpTime",),
         "icon": "mdi:history",
     },
 }
 
 
-SENSOR_MAP: dict[str, dict[str, Any]] = {
-    **DIAGNOSTIC_SENSORS,
-
+_SENSOR_DEFINITIONS = {
     # Kocioł / Palnik
-    "BoilerTempAct": _temperature_sensor("boiler_temp_current"),
-    "CH1ReturnTempAct": _temperature_sensor("boiler_return_temp"),
-    "BuTempAct": _temperature_sensor("burner_temp"),
-    "ExhaustTempAct": _temperature_sensor("exhaust_temp"),
-    "AN01": {
-        "translation_key": "oxygen",
+    "boiler_temp_current": _temperature_sensor("BoilerTempAct"),
+    "boiler_return_temp": _temperature_sensor("CH1ReturnTempAct"),
+    "burner_temp": _temperature_sensor("BuTempAct"),
+    "exhaust_temp": _temperature_sensor("ExhaustTempAct"),
+    "oxygen": {
+        "controller_keys": ("AN01",),
         "icon": "mdi:molecule",
         "unit": PERCENTAGE,
         "divider": 100,
@@ -86,22 +89,30 @@ SENSOR_MAP: dict[str, dict[str, Any]] = {
         "precision": 1,
         "suggested_display_precision": 1,
     },
-    "BuPhotoAct": {
-        "translation_key": "flame_sensor",
+    "flame_sensor": {
+        "controller_keys": ("BuPhotoAct",),
         "icon": "mdi:brightness-percent",
         "unit": PERCENTAGE,
         "state_class": SensorStateClass.MEASUREMENT,
     },
-    "K003": _temperature_sensor("boiler_reduced_setpoint", icon="mdi:thermometer-minus"),
-    "DevStatus_Power": {
-        "translation_key": "boiler_power_current",
+    "boiler_reduced_setpoint": _temperature_sensor("K003", icon="mdi:thermometer-minus"),
+    "boiler_power_current": {
+        "controller_keys": ("DevStatus_Power",),
         "decoder": decode_devstatus_power,
         "icon": "mdi:gauge",
         "unit": PERCENTAGE,
         "state_class": SensorStateClass.MEASUREMENT,
     },
-    "DevStatus_Fan": {
-        "translation_key": "fan_power",
+    "fuel_input_power": {
+        "source_keys": ("BuActualFuel", "BuFuelCaloric"),
+        "icon": "mdi:fire",
+        "unit": UnitOfPower.KILO_WATT,
+        "device_class": SensorDeviceClass.POWER,
+        "state_class": SensorStateClass.MEASUREMENT,
+        "suggested_display_precision": 1,
+    },
+    "fan_power": {
+        "controller_keys": ("DevStatus_Fan",),
         "decoder": decode_devstatus_fan,
         "icon": "mdi:fan",
         "unit": PERCENTAGE,
@@ -109,16 +120,16 @@ SENSOR_MAP: dict[str, dict[str, Any]] = {
     },
 
     # Paliwo
-    "B060": {
-        "translation_key": "fuel_capacity",
+    "fuel_capacity": {
+        "controller_keys": ("B060",),
         "icon": "mdi:tray-full",
         "unit": UnitOfMass.KILOGRAMS,
         "divider": 1,
         "device_class": SensorDeviceClass.WEIGHT,
         "suggested_display_precision": 0,
     },
-    "B062": {
-        "translation_key": "fuel_remaining",
+    "fuel_remaining": {
+        "controller_keys": ("B062",),
         "icon": "mdi:tray",
         "unit": UnitOfMass.KILOGRAMS,
         "divider": 10,
@@ -126,31 +137,37 @@ SENSOR_MAP: dict[str, dict[str, Any]] = {
         "state_class": SensorStateClass.MEASUREMENT,
         "suggested_display_precision": 1,
     },
-    "BuTotalFuel": {
-        "translation_key": "fuel_consumption_total",
+    "fuel_time_remaining": {
+        "source_keys": ("B062", "Bu24hFuel"),
+        "icon": "mdi:clock-outline",
+        "unit": UnitOfTime.DAYS,
+        "device_class": SensorDeviceClass.DURATION,
+    },
+    "fuel_consumption_total": {
+        "controller_keys": ("BuTotalFuel",),
         "icon": "mdi:sack",
         "unit": UnitOfMass.KILOGRAMS,
         "divider": 100,
         "device_class": SensorDeviceClass.WEIGHT,
         "state_class": SensorStateClass.TOTAL_INCREASING,
     },
-    "Bu24hFuel": {
-        "translation_key": "fuel_consumption_daily",
+    "fuel_consumption_daily": {
+        "controller_keys": ("Bu24hFuel",),
         "icon": "mdi:sack",
         "unit": UnitOfMass.KILOGRAMS,
         "divider": 100,
         "device_class": SensorDeviceClass.WEIGHT,
         "state_class": SensorStateClass.MEASUREMENT,
     },
-    "BuActualFuel": {
-        "translation_key": "fuel_consumption_rate",
+    "fuel_consumption_rate": {
+        "controller_keys": ("BuActualFuel",),
         "icon": "mdi:sack",
         "unit": "kg/h",
         "divider": 100,
         "state_class": SensorStateClass.MEASUREMENT,
     },
-    "BuFuelCaloric": {
-        "translation_key": "fuel_caloric",
+    "fuel_caloric": {
+        "controller_keys": ("BuFuelCaloric",),
         "icon": "mdi:fire",
         "unit": "kWh/kg",
         "state_class": SensorStateClass.MEASUREMENT,
@@ -159,57 +176,62 @@ SENSOR_MAP: dict[str, dict[str, Any]] = {
     },
 
     # CWU
-    "DHWTempAct": _temperature_sensor("dhw_temp_current", icon="mdi:water-thermometer"),
+    "dhw_temp_current": _temperature_sensor("DHWTempAct", icon="mdi:water-thermometer"),
 
     # Regulator pogodowy
-    "WeaTempAct": _temperature_sensor("outdoor_temp", icon="mdi:sun-thermometer-outline"),
+    "outdoor_temp": _temperature_sensor("WeaTempAct", icon="mdi:sun-thermometer-outline"),
 
     # Bufor
-    "D201": _temperature_sensor("buffer_temp_top"),
-    "D202": _temperature_sensor("buffer_temp_bottom"),
-    "D203": {
-        **_temperature_sensor("buffer_temp_setpoint", icon="mdi:thermometer-check"),
+    "buffer_temp_top": _temperature_sensor("D201"),
+    "buffer_temp_bottom": _temperature_sensor("D202"),
+    "buffer_temp_setpoint": {
+        **_temperature_sensor("D203", icon="mdi:thermometer-check"),
         "suggested_display_precision": 0,
     },
-    "D204": {
-        **_temperature_sensor("buffer_hysteresis", icon="mdi:thermometer-lines"),
+    "buffer_hysteresis": {
+        **_temperature_sensor("D204", icon="mdi:thermometer-lines"),
         "suggested_display_precision": 0,
     },
 
     # Obieg CO1
-    "C006": _temperature_sensor("ch1_mixer_supply_temp"),
-    "CH1MixTempAct": _temperature_sensor("ch1_mixer_supply_temp"),
-    "C007": _temperature_sensor(icon="mdi:thermometer-check"),
-
-    # Obieg CO1 — mieszacz
-    "C001": _position_sensor("ch1_mixer_opening"),
-    "CH1MixValueAct": _position_sensor("ch1_mixer_opening"),
-
-    # Obieg CO1 — regulator pokojowy
-    "C008": _temperature_sensor("ch1_room_temp", icon="mdi:home-thermometer-outline"),
-    "CH1RoomTempAct": _temperature_sensor("ch1_room_temp", icon="mdi:home-thermometer-outline"),
-    "C009": _temperature_sensor("ch1_room_target_temp", icon="mdi:thermometer-check"),
-    "CH1RoomTempCmd": _temperature_sensor("ch1_room_target_temp", icon="mdi:thermometer-check"),
+    "ch1_mixer_supply_temp": _temperature_sensor("C006", "CH1MixTempAct"),
+    "ch1_mixer_target_temp": _temperature_sensor("C007", icon="mdi:thermometer-check"),
+    "ch1_mixer_opening": _position_sensor("C001", "CH1MixValueAct"),
+    "ch1_room_temp": _temperature_sensor(
+        "C008", "CH1RoomTempAct", icon="mdi:home-thermometer-outline"
+    ),
+    "ch1_room_target_temp": _temperature_sensor(
+        "C009", "CH1RoomTempCmd", icon="mdi:thermometer-check"
+    ),
 
     # Obieg CO2
-    "C106": _temperature_sensor(),
-    "C107": _temperature_sensor(icon="mdi:thermometer-check"),
-
-    # Obieg CO2 — mieszacz
-    "C101": _position_sensor(),
-
-    # Obieg CO2 — regulator pokojowy
-    "C108": _temperature_sensor(icon="mdi:home-thermometer-outline"),
-    "C109": _temperature_sensor(icon="mdi:thermometer-check"),
+    "ch2_mixer_supply_temp": _temperature_sensor("C106"),
+    "ch2_mixer_target_temp": _temperature_sensor("C107", icon="mdi:thermometer-check"),
+    "ch2_mixer_opening": _position_sensor("C101"),
+    "ch2_room_temp": _temperature_sensor("C108", icon="mdi:home-thermometer-outline"),
+    "ch2_room_target_temp": _temperature_sensor("C109", icon="mdi:thermometer-check"),
 
     # Obieg CO3
-    "C206": _temperature_sensor(),
-    "C207": _temperature_sensor(icon="mdi:thermometer-check"),
-
-    # Obieg CO3 — mieszacz
-    "C201": _position_sensor(),
-
-    # Obieg CO3 — regulator pokojowy
-    "C208": _temperature_sensor(icon="mdi:home-thermometer-outline"),
-    "C209": _temperature_sensor(icon="mdi:thermometer-check"),
+    "ch3_mixer_supply_temp": _temperature_sensor("C206"),
+    "ch3_mixer_target_temp": _temperature_sensor("C207", icon="mdi:thermometer-check"),
+    "ch3_mixer_opening": _position_sensor("C201"),
+    "ch3_room_temp": _temperature_sensor("C208", icon="mdi:home-thermometer-outline"),
+    "ch3_room_target_temp": _temperature_sensor("C209", icon="mdi:thermometer-check"),
 }
+
+
+def _build_sensor_map(
+    definitions: dict[str, dict[str, Any]],
+) -> dict[str, dict[str, Any]]:
+    """Tworzy wpis dla każdego klucza odczytu."""
+    sensors = {}
+    for name, definition in definitions.items():
+        metadata = dict(definition, translation_key=name)
+        controller_keys = metadata.pop("controller_keys", (name,))
+        for key in controller_keys:
+            sensors[key] = metadata.copy()
+    return sensors
+
+
+DIAGNOSTIC_SENSORS = _build_sensor_map(_DIAGNOSTIC_SENSOR_DEFINITIONS)
+SENSOR_MAP = {**DIAGNOSTIC_SENSORS, **_build_sensor_map(_SENSOR_DEFINITIONS)}

@@ -5,207 +5,120 @@ from typing import Any
 
 from homeassistant.components.sensor import SensorDeviceClass
 
-from .entity_layout import EntityChoice
+from .entity_layout import (
+    FIELD_AIR,
+    FIELD_BOILER_POWER,
+    FIELD_BUFFER,
+    FIELD_BURNER,
+    FIELD_EXHAUST,
+    FIELD_INTERVAL,
+    FIELD_MIXER,
+    FIELD_MODULATION,
+    FIELD_RETURN,
+    FIELD_ROOM,
+    FIELD_STANDBY,
+    FIELD_TEMPERATURES,
+    FIELD_WEATHER,
+    PAGE_CH1,
+    PAGE_CH2,
+    PAGE_CH3,
+    SECTION_CONFIGURATION,
+    SECTION_SENSORS,
+    EntityChoice,
+)
 from .parameter_resolver import get_parameter_value
 from .sensors_map import SENSOR_MAP
 from .value_decoder import is_unavailable_oxygen, is_unavailable_temperature
-
-
-def _has_unavailable_temperature(
-    device_data: Mapping[str, Any], key: str
-) -> bool:
-    """Sprawdza, czy wskazany odczyt temperatury jest niedostępny."""
-    return is_unavailable_temperature(get_parameter_value(device_data, key))
-
-
-def _value_is(
-    device_data: Mapping[str, Any], key: str, *values: str
-) -> bool:
-    """Porównuje tekstową wartość parametru bez rozróżniania wielkości liter."""
-    raw_value = get_parameter_value(device_data, key)
-    if raw_value is None:
-        return False
-    actual = str(raw_value).strip().casefold()
-    return actual in {value.casefold() for value in values}
 
 
 def recommended_disabled_entities(
     choices: list[EntityChoice], device_data: Mapping[str, Any]
 ) -> set[str]:
     """Wyłącza domyślnie zbędne encje i grupy niewykryte w ramce."""
-    disabled_keys: set[str] = {
-        # Encje domyślnie wyłączone w profilu zalecanym.
-        "K003",
-        "K006",
-        "K007",
-        "BuMode",
-        "BuTimeAboveMax",
-        "ExhaustTempMax",
-        "BuSbyFeedTime",
-        "BuSbyPeriod",
-        "BuSbyAirPwr",
-        "BuSbyAirTime",
-        "B059",
-        "BuAditAir",
-        "BuOptNoFireTime",
-        "BuOptClrPeriod",
-        "BuOptClrTime",
-        "BuOptPwr",
+    entries = [(choice, choice.layout_id) for choice in choices]
+    parameter_keys: dict[str, str] = {}
+    for choice, identifier in entries:
+        parameter_keys.setdefault(identifier, choice.key)
+
+    def reading(identifier: str) -> Any:
+        key = parameter_keys.get(identifier)
+        return get_parameter_value(device_data, key) if key is not None else None
+
+    unavailable_temperatures = {
+        identifier
+        for choice, identifier in entries
+        if choice.platform == "sensor"
+        and SENSOR_MAP.get(choice.key, {}).get("device_class") == SensorDeviceClass.TEMPERATURE
+        and is_unavailable_temperature(reading(identifier))
+    }
+    disabled_groups = {
+        (SECTION_CONFIGURATION, FIELD_BURNER),
+        (SECTION_CONFIGURATION, FIELD_EXHAUST),
+        (SECTION_CONFIGURATION, FIELD_STANDBY),
+        (SECTION_CONFIGURATION, FIELD_BOILER_POWER),
+    }
+    disabled_identifiers = {
+        "boiler_reduced_setpoint",
+        "boiler_mode",
+        "boiler_temp_reduction",
+        "overtemp_time",
+        "feed_air_boost",
     }
 
-    def disable(*keys: str) -> None:
-        disabled_keys.update(keys)
+    if is_unavailable_oxygen(reading("oxygen")):
+        disabled_identifiers.add("oxygen")
 
-    for choice in choices:
-        metadata = SENSOR_MAP.get(choice.key)
-        if (
-            choice.platform == "sensor"
-            and metadata is not None
-            and metadata.get("device_class") == SensorDeviceClass.TEMPERATURE
-            and _has_unavailable_temperature(device_data, choice.key)
-        ):
-            disable(choice.key)
+    return_protection = str(reading("ch1_return_protection")).strip().casefold()
+    if return_protection in {"0", "off"} or "boiler_return_temp" in unavailable_temperatures:
+        disabled_groups.add((SECTION_CONFIGURATION, FIELD_RETURN))
 
-    if is_unavailable_oxygen(get_parameter_value(device_data, "AN01")):
-        disable("AN01")
+    if {"buffer_temp_top", "buffer_temp_bottom"} <= unavailable_temperatures:
+        disabled_groups.update({
+            (SECTION_SENSORS, FIELD_BUFFER),
+            (SECTION_CONFIGURATION, FIELD_BUFFER),
+        })
 
-    if _value_is(device_data, "C031", "0", "off") or _has_unavailable_temperature(
-        device_data, "CH1ReturnTempAct"
-    ):
-        disable("C030", "C031", "CH1ReturnTempCmd", "CH1ReturnProtAct")
+    if "outdoor_temp" in unavailable_temperatures:
+        disabled_groups.add((SECTION_CONFIGURATION, FIELD_WEATHER))
 
-    buffer_top_missing = _has_unavailable_temperature(device_data, "D201")
-    buffer_bottom_missing = _has_unavailable_temperature(device_data, "D202")
-    if buffer_top_missing and buffer_bottom_missing:
-        disable("DevStatus_outBuffer", "D200", "D203", "D204")
+    burner_mode = str(reading("burner_mode")).strip().casefold()
+    if burner_mode == "auto":
+        disabled_groups.add((SECTION_CONFIGURATION, FIELD_INTERVAL))
+    elif burner_mode == "interwal":
+        disabled_groups.update({
+            (SECTION_CONFIGURATION, FIELD_MODULATION),
+            (SECTION_CONFIGURATION, FIELD_AIR),
+        })
+        disabled_identifiers.add("max_feed_time")
 
-    if _has_unavailable_temperature(device_data, "WeaTempAct"):
-        disable(
-            "C018",
-            "C040",
-            "C118",
-            "C140",
-            "C218",
-            "C240",
-            "WeaCorr",
-            "WeaTempStopCH1",
-            "WeaTempStopCH2",
-        )
+    disabled_circuit_groups: set[tuple[str, str]] = set()
+    for circuit in (PAGE_CH1, PAGE_CH2, PAGE_CH3):
+        if f"{circuit}_mixer_supply_temp" in unavailable_temperatures:
+            disabled_circuit_groups.update({
+                (circuit, FIELD_MIXER),
+                (circuit, FIELD_TEMPERATURES),
+            })
+            disabled_identifiers.add(f"{circuit}_mixer_target_temp")
+        if f"{circuit}_room_temp" in unavailable_temperatures:
+            disabled_circuit_groups.add((circuit, FIELD_ROOM))
 
-    if _value_is(device_data, "BuMode", "auto"):
-        disable("BuIntFeedTime", "BuIntBreakTime", "BuIntAirPwr")
-    elif _value_is(device_data, "BuMode", "interwal"):
-        disable(
-            "BuModulMin",
-            "BuModulMax",
-            "B026",
-            "BuTimeAboveMax",
-            "BuAirMin",
-            "BuAirMax",
-            "BuAditAir",
-            "BuOptFdrFTime",
-        )
+    if "dhw_temp_current" in unavailable_temperatures:
+        disabled_identifiers.update({
+            "dhw_temp_setpoint",
+            "dhw_hysteresis",
+            "dhw_overshoot",
+            "dhw_priority",
+            "dhwc_temp_on",
+            "dhwc_work_time",
+            "dhwc_break_time",
+            "dhwc_always_on",
+        })
 
-    supply_rules = (
-        (
-            "C006",
-            (
-                "C007",
-                "C001",
-                "C020",
-                "C022",
-                "C023",
-                "C024",
-                "C025",
-                "C027",
-                "C028",
-                "C029",
-                "C046",
-            ),
-        ),
-        (
-            "C106",
-            (
-                "C107",
-                "C101",
-                "C120",
-                "C122",
-                "C123",
-                "C124",
-                "C125",
-                "C127",
-                "C128",
-                "C129",
-                "C146",
-            ),
-        ),
-        (
-            "C206",
-            (
-                "C207",
-                "C201",
-                "C220",
-                "C222",
-                "C223",
-                "C224",
-                "C225",
-                "C227",
-                "C228",
-                "C229",
-                "C246",
-            ),
-        ),
-        (
-            "CH1MixTempAct",
-            (
-                "CH1MixValueAct",
-                "CH1MixActive",
-                "CH1MixValueMin",
-                "CH1MixValueMax",
-                "CH1MixGain",
-                "CH1MixPeriod",
-                "CH1MixTempBase",
-                "CH1MixTempMin",
-                "CH1MixTempMax",
-            ),
-        ),
-    )
-    for temperature_key, group_keys in supply_rules:
-        if _has_unavailable_temperature(device_data, temperature_key):
-            disable(*group_keys)
-
-    room_rules = (
-        ("C008", ("C009", "C016", "C013", "C014", "C015")),
-        ("C108", ("C109", "C116", "C113", "C114", "C115")),
-        ("C208", ("C209", "C216", "C213", "C214", "C215")),
-        (
-            "CH1RoomTempAct",
-            (
-                "CH1RoomTempCmd",
-                "CH1RoomMode",
-                "CH1RoomTempCom",
-                "CH1RoomTempEco",
-                "CH1RoomHist",
-            ),
-        ),
-    )
-    for temperature_key, group_keys in room_rules:
-        if _has_unavailable_temperature(device_data, temperature_key):
-            disable(*group_keys)
-
-    if _has_unavailable_temperature(device_data, "DHWTempAct"):
-        disable(
-            "DHWTempCmd",
-            "DHWHist",
-            "DHWOverH",
-            "DHWPriority",
-            "DHWCTempON",
-            "DHWCWork",
-            "DHWCBrake",
-            "DHWCAlwaysON",
-        )
-
-    disabled = {
-        choice.selection_id for choice in choices if choice.key in disabled_keys
+    return {
+        choice.selection_id
+        for choice, identifier in entries
+        if identifier in disabled_identifiers
+        or (choice.platform == "sensor" and identifier in unavailable_temperatures)
+        or (choice.section, choice.field) in disabled_groups
+        or (choice.page, choice.field) in disabled_circuit_groups
     }
-    return disabled

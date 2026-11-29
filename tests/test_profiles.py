@@ -27,6 +27,17 @@ class ProfileTests(ProfileFixture, unittest.IsolatedAsyncioTestCase):
         self.assertEqual(valid, params)
         self.assertEqual(profiles.changed_parameters(catalog, valid, self.client.data), {})
 
+    def test_profile_export_orders_raw_keys_by_the_form(self):
+        params = {
+            "Z999": "1", "C025": "10", "CH1MixGain": "4", "D200": "1",
+            "BoilerTempCmd": "6000", "C024": "5", "boiler_mode": "1",
+        }
+        ordered = profiles.order_profile_parameters(params)
+        self.assertEqual(ordered, params)
+        self.assertEqual(list(ordered), [
+            "BoilerTempCmd", "D200", "C024", "CH1MixGain", "C025", "Z999", "boiler_mode",
+        ])
+
     def test_invalid_json_and_metadata(self):
         for text in ('[]', '{}', '{"a":1,"a":2}', 'NaN', 'x' * 65537,
                      json.dumps({"_meta": {"devType": "SKZP"}, "params": {"x": 1}})):

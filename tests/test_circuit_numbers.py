@@ -32,7 +32,7 @@ class CircuitNumberTests(TestCase):
                 self.assertEqual(
                     (feeder["unit"], feeder["min"], feeder["max"], feeder["step"], feeder["divider"]),
                     ("kg", 0.01, 50, 0.01, 100) if model == "SKZP-02T" else
-                    ("kg/h", 2, 200, 0.05, 100))
+                    ("kg/h", 2, 200, 0.1, 100))
                 self.assertEqual(feeder["unique_suffix"], "feeder_efficiency")
                 self.assertNotIn("model_overrides", feeder)
                 caloric = model in {"SKZP-04P", "SKZP-05PW"}

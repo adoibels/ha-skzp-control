@@ -24,7 +24,8 @@ from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
 from .const import DOMAIN
-from .entity_layout import PAGE_ORDER, entity_location
+from .device import BUFFER_SETTING_KEYS
+from .entity_layout import PAGE_DHW_BUFFER, PAGE_ORDER, entity_location
 from .frame_download import async_create_frame_download
 from .profiles import (
     MAX_PROFILE_BYTES, MAX_PROFILES, apply_profile, changed_parameters, create_profile,
@@ -35,6 +36,7 @@ from .parameter_resolver import get_parameter_value, parameter_candidates
 from .localization import profile_page_title, translate
 
 _LOGGER = logging.getLogger(__name__)
+_PROFILE_BUFFER_KEYS = BUFFER_SETTING_KEYS | {"D200"}
 
 
 def _safe_text(text) -> str:
@@ -629,7 +631,8 @@ class ProfileFlowMixin:
         """Grupuje i sortuje nastawy tak samo w wyborze, edycji i podsumowaniu."""
         groups = {}
         for key in params:
-            location = entity_location(catalog[key].platform, key)
+            setting = catalog[key]
+            location = entity_location(setting.platform, setting.suffix)
             if location is not None:
                 page, _, _, order = location
                 groups.setdefault(page, []).append((order, key))
@@ -638,7 +641,7 @@ class ProfileFlowMixin:
             if not entries:
                 continue
             title_page = page
-            if page == "dhw_buffer" and not any(key in params for key in ("D200", "D203", "D204")):
+            if page == PAGE_DHW_BUFFER and _PROFILE_BUFFER_KEYS.isdisjoint(params):
                 title_page = "dhw"
             yield page, profile_page_title(self.hass, title_page), [key for _, key in entries]
 

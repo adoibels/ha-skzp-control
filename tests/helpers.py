@@ -61,8 +61,13 @@ def load_functions(filename, names, env):
 
 def load_definitions():
     tree = ast.parse((ROOT / "number.py").read_text(encoding="utf-8-sig"))
-    functions = {"_temperature_number", "_number", "_build_circuit_numbers"}
-    constants = {"_CIRCUIT_NUMBER_TEMPLATES", "NUMBER_DESCRIPTIONS"}
+    functions = {
+        "_temperature_number",
+        "_number",
+        "_build_circuit_numbers",
+        "_build_number_descriptions",
+    }
+    constants = {"_CIRCUIT_NUMBER_TEMPLATES", "_NUMBER_DEFINITIONS", "NUMBER_DESCRIPTIONS"}
     nodes = []
     for node in tree.body:
         if isinstance(node, ast.FunctionDef) and node.name in functions:
@@ -192,10 +197,15 @@ def definition_modules():
             module.__dict__.update({k: v for k, v in vars(dependency).items() if not k.startswith("_")})
         if name == "sensors_map":
             module.__dict__.update(
-                SensorDeviceClass=SimpleNamespace(ENUM="enum", TEMPERATURE="temperature", WEIGHT="weight"),
+                SensorDeviceClass=SimpleNamespace(
+                    ENUM="enum", TEMPERATURE="temperature", WEIGHT="weight",
+                    DURATION="duration", POWER="power",
+                ),
                 SensorStateClass=SimpleNamespace(MEASUREMENT="measurement", TOTAL_INCREASING="total_increasing"),
                 PERCENTAGE="%", UnitOfMass=SimpleNamespace(KILOGRAMS="kg"),
-                UnitOfTemperature=SimpleNamespace(CELSIUS="°C"))
+                UnitOfPower=SimpleNamespace(KILO_WATT="kW"),
+                UnitOfTemperature=SimpleNamespace(CELSIUS="°C"),
+                UnitOfTime=SimpleNamespace(DAYS="d"))
         with patch.dict(sys.modules, {module.__name__: module}):
             exec(compile(tree, name, "exec"), module.__dict__)
         result[module.__name__] = module
@@ -275,6 +285,7 @@ def load_profile_flow():
     env = {key: value for key, value in vars(profiles).items() if not key.startswith("_")}
     env.update(__name__=__name__, __package__="skzp_control", DOMAIN="skzp_control", Store=MemoryStore,
                translate=translated, PAGE_ORDER=entity_layout.PAGE_ORDER,
+               BUFFER_SETTING_KEYS=device.BUFFER_SETTING_KEYS, PAGE_DHW_BUFFER=entity_layout.PAGE_DHW_BUFFER,
                entity_location=entity_layout.entity_location,
                section=lambda schema, options: SimpleNamespace(schema=schema.schema, options=options),
                callback=lambda f: f, get_parameter_value=get_parameter_value,

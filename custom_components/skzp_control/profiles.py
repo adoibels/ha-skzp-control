@@ -169,17 +169,30 @@ def create_profile(client, name: str, params: dict) -> dict:
 
 def order_profile_parameters(params: dict[str, Any]) -> dict[str, Any]:
     """Porządkuje nastawy według formularza, a nieznane klucze na końcu."""
-    from .entity_layout import ENTITY_LAYOUT, SECTION_CONFIGURATION
+    from .entity_layout import entity_location
+    from .number import NUMBER_DESCRIPTIONS
+    from .select import SELECT_DESCRIPTIONS
+    from .switch import SWITCH_DESCRIPTIONS
 
-    ordered = {
-        key: params[key]
-        for _, section_name, _, keys in ENTITY_LAYOUT
-        if section_name == SECTION_CONFIGURATION
-        for key in keys
-        if key in params
+    identifiers = {
+        key: ("number", metadata["unique_suffix"])
+        for key, metadata in NUMBER_DESCRIPTIONS.items()
     }
-    ordered.update((key, params[key]) for key in sorted(params) if key not in ordered)
-    return ordered
+    identifiers.update(
+        (description.data_key, ("select", description.unique_suffix))
+        for description in SELECT_DESCRIPTIONS
+    )
+    identifiers.update(
+        (description.data_key, ("switch", description.unique_suffix))
+        for description in SWITCH_DESCRIPTIONS
+    )
+
+    def order_key(key: str) -> tuple[bool, tuple[int, int], str]:
+        if (identifier := identifiers.get(key)) and (location := entity_location(*identifier)):
+            return False, location[3], key
+        return True, (0, 0), key
+
+    return {key: params[key] for key in sorted(params, key=order_key)}
 
 
 def export_parameters(client) -> tuple[dict, dict]:

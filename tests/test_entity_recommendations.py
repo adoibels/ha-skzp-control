@@ -1,58 +1,56 @@
 """Regresje domyślnego wyboru encji na podstawie danych sterownika."""
 
-import ast
 import unittest
-from collections.abc import Mapping
 from types import SimpleNamespace
-from typing import Any
 
 import support  # noqa: F401  # Udostępnia ścieżkę integracji i atrapy HA.
-from support import ROOT
+from helpers import definition_modules, load_functions
+from skzp_control import entity_layout
+from skzp_control.entity_layout import EntityChoice, disabled_entity_ids, entity_location
 from skzp_control.parameter_resolver import get_parameter_value
 from skzp_control.value_decoder import (
     is_unavailable_oxygen,
     is_unavailable_temperature,
 )
 
+_DEFINITIONS = definition_modules()
+_SENSOR_MAP = _DEFINITIONS["skzp_control.sensors_map"].SENSOR_MAP
+
 
 def load_recommendations():
     """Ładuje rzeczywiste reguły bez zależności od interfejsu HA."""
-    path = ROOT / "entity_recommendations.py"
-    tree = ast.parse(path.read_text(encoding="utf-8-sig"))
-    names = {
-        "_has_unavailable_temperature",
-        "_value_is",
-        "recommended_disabled_entities",
-    }
-    functions = [
-        node
-        for node in tree.body
-        if isinstance(node, ast.FunctionDef) and node.name in names
-    ]
-    future = ast.ImportFrom(
-        module="__future__",
-        names=[ast.alias(name="annotations")],
-        level=0,
-    )
     scope = {
-        "Mapping": Mapping,
-        "Any": Any,
-        "EntityChoice": object,
+        **{name: value for name, value in vars(entity_layout).items()
+           if name.startswith(("FIELD_", "PAGE_", "SECTION_"))},
         "SensorDeviceClass": SimpleNamespace(TEMPERATURE="temperature"),
-        "SENSOR_MAP": {"BoilerTempAct": {"device_class": "temperature"}},
+        "SENSOR_MAP": _SENSOR_MAP,
         "get_parameter_value": get_parameter_value,
         "is_unavailable_oxygen": is_unavailable_oxygen,
         "is_unavailable_temperature": is_unavailable_temperature,
     }
-    module = ast.fix_missing_locations(
-        ast.Module(body=[future, *functions], type_ignores=[])
+    load_functions(
+        "entity_recommendations.py",
+        {"recommended_disabled_entities"},
+        scope,
     )
-    exec(compile(module, str(path), "exec"), scope)
     return scope["recommended_disabled_entities"]
 
 
 def choice(platform, key):
-    return SimpleNamespace(platform=platform, key=key, selection_id=f"{platform}:{key}")
+    suffix = key.lower()
+    translation_key = None
+    if platform == "sensor":
+        translation_key = _SENSOR_MAP[key].get("translation_key")
+    elif platform == "number":
+        suffix = _DEFINITIONS["skzp_control.number"].NUMBER_DESCRIPTIONS[key]["unique_suffix"]
+    elif platform == "select":
+        suffix = next(desc.unique_suffix for desc in _DEFINITIONS["skzp_control.select"].SELECT_DESCRIPTIONS
+                      if desc.data_key == key)
+    elif platform == "switch":
+        suffix = next(desc.unique_suffix for desc in _DEFINITIONS["skzp_control.switch"].SWITCH_DESCRIPTIONS
+                      if desc.data_key == key)
+    page, section, field, order = entity_location(platform, translation_key or suffix)
+    return EntityChoice(platform, key, suffix, page, section, field, order, translation_key)
 
 
 class RecommendationTests(unittest.TestCase):
@@ -65,6 +63,7 @@ class RecommendationTests(unittest.TestCase):
             choice("switch", "CH1ReturnProtAct"),
         ]
         expected = {item.selection_id for item in choices}
+        choices.append(choice("sensor", "CH1ReturnTempAct"))
         for data in (
             {"C031": "0", "CH1ReturnTempAct": "3000"},
             {"CH1ReturnProtAct": "Off", "CH1ReturnTempAct": "3000"},
@@ -73,7 +72,10 @@ class RecommendationTests(unittest.TestCase):
             {"CH1ReturnProtAct": "On", "CH1ReturnTempAct": 30000},
         ):
             with self.subTest(data=data):
-                self.assertEqual(recommend(choices, data), expected)
+                disabled = expected.copy()
+                if is_unavailable_temperature(data.get("CH1ReturnTempAct")):
+                    disabled.add("sensor:CH1ReturnTempAct")
+                self.assertEqual(recommend(choices, data), disabled)
         for data in (
             {"C031": "1", "CH1ReturnTempAct": "3000"},
             {"CH1ReturnProtAct": "On", "CH1ReturnTempAct": "3000"},
@@ -88,8 +90,10 @@ class RecommendationTests(unittest.TestCase):
             choice("sensor", "BoilerTempAct"),
             choice("binary_sensor", "DevStatus_outBuffer"),
             choice("sensor", "D201"),
+            choice("sensor", "D202"),
             choice("switch", "D200"),
             choice("number", "D203"),
+            choice("sensor", "DHWTempAct"),
             choice("number", "DHWTempCmd"),
             choice("select", "DHWMode"),
         ]
@@ -110,6 +114,7 @@ class RecommendationTests(unittest.TestCase):
     def test_burner_mode_selects_matching_parameter_group(self):
         recommend = load_recommendations()
         choices = [
+            choice("select", "BuMode"),
             choice("number", "BuIntFeedTime"),
             choice("number", "BuModulMin"),
             choice("number", "BuOptFdrFTime"),
@@ -121,3 +126,36 @@ class RecommendationTests(unittest.TestCase):
         self.assertNotIn("number:BuIntFeedTime", interval)
         self.assertIn("number:BuModulMin", interval)
         self.assertIn("number:BuOptFdrFTime", interval)
+
+    def test_missing_supply_and_room_temperature_follow_the_circuit_for_both_models(self):
+        recommend = load_recommendations()
+        for supply, room, gain, setpoint, comfort in (
+            ("C006", "C008", "C024", "C027", "C013"),
+            ("CH1MixTempAct", "CH1RoomTempAct", "CH1MixGain", "CH1MixTempBase", "CH1RoomTempCom"),
+        ):
+            with self.subTest(supply=supply):
+                affected = [
+                    choice("sensor", supply),
+                    choice("sensor", "C007"),
+                    choice("sensor", room),
+                    choice("number", gain),
+                    choice("number", setpoint),
+                    choice("number", comfort),
+                ]
+                choices = affected + [
+                    choice("binary_sensor", "DevStatus_outCH1"),
+                    choice("number", "C124"),
+                ]
+                self.assertEqual(
+                    recommend(choices, {supply: 30000, room: 30000}),
+                    {item.selection_id for item in affected},
+                )
+
+    def test_fuel_time_and_power_are_recommended_but_need_selection_on_upgrade(self):
+        choices = [choice("sensor", "fuel_time_remaining"), choice("sensor", "fuel_input_power")]
+        data = {"B062": "783", "Bu24hFuel": "2385", "BuActualFuel": "200", "BuFuelCaloric": "49"}
+        self.assertEqual(load_recommendations()(choices, data), set())
+        self.assertEqual(
+            disabled_entity_ids({"known_entities": ["sensor:BoilerTempAct"]}, choices),
+            {item.selection_id for item in choices},
+        )

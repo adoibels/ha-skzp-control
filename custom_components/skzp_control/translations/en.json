@@ -1193,16 +1193,19 @@
         "name": "Boiler Flue gas temp."
       },
       "oxygen": {
-        "name": "Analyzer Oxygen"
+        "name": "Boiler Oxygen"
       },
       "flame_sensor": {
-        "name": "Burner Flame sensor"
+        "name": "Flame sensor"
       },
       "boiler_reduced_setpoint": {
         "name": "Boiler Reduced set temp."
       },
       "boiler_power_current": {
         "name": "Boiler Power"
+      },
+      "fuel_input_power": {
+        "name": "Boiler Fuel Input Power"
       },
       "fan_power": {
         "name": "Fan Power"
@@ -1212,6 +1215,9 @@
       },
       "fuel_remaining": {
         "name": "Fuel Remaining"
+      },
+      "fuel_time_remaining": {
+        "name": "Fuel Time until empty"
       },
       "fuel_consumption_total": {
         "name": "Total consumption"
@@ -1335,9 +1341,11 @@
         "flame_sensor": "Flame sensor",
         "boiler_reduced_setpoint": "Reduced set temp.",
         "boiler_power_current": "Boiler power",
+        "fuel_input_power": "Fuel input power",
         "fan_power": "Fan power",
         "fuel_capacity": "Hopper capacity",
         "fuel_remaining": "Remaining",
+        "fuel_time_remaining": "Time until empty",
         "fuel_consumption_total": "Total consumption",
         "fuel_consumption_daily": "Daily consumption",
         "fuel_consumption_rate": "Current consumption",

@@ -6,6 +6,7 @@ import logging
 import math
 import re
 from collections.abc import Callable, Mapping
+from time import time
 from typing import TYPE_CHECKING, Any
 
 from homeassistant.components.sensor import SensorDeviceClass, SensorEntity
@@ -14,6 +15,7 @@ from homeassistant.core import Event, HomeAssistant, callback
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity import EntityCategory
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
+from homeassistant.helpers.restore_state import RestoreEntity, RestoredExtraData
 
 from .const import DOMAIN
 from .device import (
@@ -30,6 +32,7 @@ from .parameter_resolver import (
 )
 from .sensors_map import DIAGNOSTIC_SENSORS, SENSOR_MAP
 from .value_decoder import (
+    decode_devstatus_mode,
     get_active_alarms,
     is_unavailable_oxygen,
     is_unavailable_temperature,
@@ -122,6 +125,27 @@ def _oxygen_value(_client: SkzpCoordinator, raw: Any) -> float | None:
     return round(float(raw) / 100, 1)
 
 
+def _fuel_number(raw: Any, divider: float = 1) -> float | None:
+    """Przelicza wartość liczbową parametru paliwa."""
+    if isinstance(raw, bool):
+        return None
+    try:
+        value = float(raw) / divider
+    except (TypeError, ValueError, OverflowError):
+        return None
+    return value if math.isfinite(value) else None
+
+
+def _fuel_input_power(client: SkzpCoordinator, raw_consumption: Any) -> float | None:
+    """Oblicza moc dostarczaną w paliwie w kW."""
+    consumption = _fuel_number(raw_consumption, SENSOR_MAP["BuActualFuel"]["divider"])
+    caloric = _fuel_number(get_parameter_value(client.data, "BuFuelCaloric"), 10)
+    if consumption is None or consumption < 0 or caloric is None or caloric <= 0:
+        return None
+    power = consumption * caloric
+    return power if math.isfinite(power) else None
+
+
 VALUE_FORMATTERS: dict[str, Callable[[Any], str]] = {
     "TimeStamp": _format_timestamp,
     "UpTime": _format_uptime,
@@ -133,6 +157,7 @@ VALUE_PROVIDERS: dict[
     "AlarmsList": _format_active_alarms,
     "AN01": _oxygen_value,
     "BuFuelCaloric": _fuel_caloric_value,
+    "fuel_input_power": _fuel_input_power,
 }
 
 EXTRA_ATTRIBUTE_PROVIDERS: dict[
@@ -140,10 +165,6 @@ EXTRA_ATTRIBUTE_PROVIDERS: dict[
 ] = {
     "Alarms": _alarm_attributes,
     "AlarmsList": _alarm_attributes,
-}
-
-VIRTUAL_KEY_SOURCES = {
-    "AlarmsList": "Alarms",
 }
 
 DEV_STATUS_MIN_LENGTHS = {
@@ -163,14 +184,17 @@ def get_sensor_descriptions(
 
 
 def _raw_data_source_key(key: str) -> str:
-    """Zwraca źródłowy klucz danych sensora."""
+    """Zwraca klucz odczytu przekazywanego do sensora."""
     if key.startswith("DevStatus_"):
         return "DevStatus"
-    return VIRTUAL_KEY_SOURCES.get(key, key)
+    return SENSOR_MAP.get(key, {}).get("source_keys", (key,))[0]
 
 
 def is_sensor_supported(data: Mapping[str, Any], key: str) -> bool:
     """Sprawdza, czy ramka zawiera dane wymagane przez sensor."""
+    if source_keys := SENSOR_MAP.get(key, {}).get("source_keys"):
+        return all(is_parameter_supported(data, source) for source in source_keys)
+
     source_key = _raw_data_source_key(key)
     source_supported = (
         is_parameter_supported(data, source_key)
@@ -224,7 +248,9 @@ async def async_setup_entry(
         if is_sensor_supported(client.data, key)
     ]
     entities = [
-        SkzpSensor(client, entry_id, key, meta)
+        (SkzpFuelTimeSensor if key == "fuel_time_remaining" else SkzpSensor)(
+            client, entry_id, key, meta
+        )
         for key, meta in supported_descriptions
         if (
             key in DIAGNOSTIC_KEYS
@@ -381,3 +407,123 @@ class SkzpSensor(SensorEntity):
     @property
     def device_info(self) -> DeviceInfo:
         return build_device_info(self._client)
+
+
+class SkzpFuelTimeSensor(SkzpSensor, RestoreEntity):
+    """Prognoza pozostałego czasu paliwa z zapamiętanym zużyciem dobowym."""
+
+    _DAY_SECONDS = 24 * 60 * 60
+    _MIN_SAMPLE_SECONDS = 3 * 60 * 60
+    _SMOOTHING_HALF_LIFE_SECONDS = 60 * 60
+
+    _daily_fuel_kg: float | None = None
+    _fuel_window_started_at: float | None = None
+    _fuel_window_started_at_zero = False
+    _last_daily_sample: tuple[float, float] | None = None
+
+    async def async_added_to_hass(self) -> None:
+        """Odtwarza zapamiętane zużycie i czas zbierania nowych danych."""
+        if restored := await self.async_get_last_extra_data():
+            stored = restored.as_dict()
+            stored_daily_kg = _fuel_number(stored.get("daily_fuel_kg"))
+            if stored_daily_kg is not None and stored_daily_kg > 0:
+                self._daily_fuel_kg = stored_daily_kg
+            self._fuel_window_started_at_zero = stored.get("fuel_window_started_at_zero") is True
+            if self._fuel_window_started_at_zero:
+                started = stored.get("fuel_window_started_at")
+                if type(started) in (int, float) and math.isfinite(started) and started > 0:
+                    self._fuel_window_started_at = started
+        await super().async_added_to_hass()
+
+    @property
+    def extra_restore_state_data(self) -> RestoredExtraData | None:
+        """Zapisuje zużycie i początek dobowego okna pomiaru."""
+        if self._daily_fuel_kg is None and not self._fuel_window_started_at_zero:
+            return None
+        return RestoredExtraData({
+            "daily_fuel_kg": self._daily_fuel_kg,
+            "fuel_window_started_at": self._fuel_window_started_at,
+            "fuel_window_started_at_zero": self._fuel_window_started_at_zero,
+        })
+
+    def _update_daily_fuel(
+        self, measured_daily_kg: float | None, mode: str | None
+    ) -> float | None:
+        """Zwraca tempo spalania używane do bieżącej prognozy."""
+        if (
+            measured_daily_kg is None
+            or measured_daily_kg <= 0
+            or mode in {"extinguishing", "off", "pause", "stopped"}
+        ):
+            self._last_daily_sample = None
+            if measured_daily_kg == 0:
+                self._fuel_window_started_at = None
+                self._fuel_window_started_at_zero = True
+            elif (
+                self._daily_fuel_kg is None
+                and not self._fuel_window_started_at_zero
+                and measured_daily_kg is not None
+                and measured_daily_kg > 0
+            ):
+                self._daily_fuel_kg = measured_daily_kg
+            return self._daily_fuel_kg
+
+        now = time()
+        estimated_daily_kg = self._daily_fuel_kg
+        if self._fuel_window_started_at_zero:
+            if self._fuel_window_started_at is None:
+                self._fuel_window_started_at = now
+            elapsed = max(0.0, now - self._fuel_window_started_at)
+            if elapsed == 0:
+                return estimated_daily_kg
+            if elapsed < self._DAY_SECONDS:
+                day_fraction = elapsed / self._DAY_SECONDS
+                if estimated_daily_kg is not None:
+                    return measured_daily_kg + estimated_daily_kg * (1 - day_fraction)
+                if elapsed >= self._MIN_SAMPLE_SECONDS:
+                    return measured_daily_kg / day_fraction
+                return None
+            self._fuel_window_started_at = None
+            self._fuel_window_started_at_zero = False
+            estimated_daily_kg = measured_daily_kg
+
+        last_sample = self._last_daily_sample
+        self._last_daily_sample = (now, measured_daily_kg)
+        if estimated_daily_kg is None:
+            estimated_daily_kg = measured_daily_kg
+        elif last_sample is not None:
+            sampled_at, sampled_daily_kg = last_sample
+            elapsed = max(0.0, now - sampled_at)
+            weight = 2 ** (-elapsed / self._SMOOTHING_HALF_LIFE_SECONDS)
+            estimated_daily_kg = estimated_daily_kg * weight + sampled_daily_kg * (1 - weight)
+        self._daily_fuel_kg = estimated_daily_kg
+        return estimated_daily_kg
+
+    @callback
+    def _handle_data_update(self, _event: Event | None) -> None:
+        data = self._client.data
+        remaining_fuel_kg = _fuel_number(
+            get_parameter_value(data, "B062"), SENSOR_MAP["B062"]["divider"]
+        )
+        if not self._client.available or remaining_fuel_kg is None:
+            self._last_daily_sample = None
+            self._mark_unavailable()
+            return
+
+        measured_daily_kg = _fuel_number(
+            get_parameter_value(data, "Bu24hFuel"), SENSOR_MAP["Bu24hFuel"]["divider"]
+        )
+        mode = decode_devstatus_mode(get_parameter_value(data, "DevStatus"))
+        estimated_daily_kg = self._update_daily_fuel(measured_daily_kg, mode)
+
+        remaining_days = None
+        if remaining_fuel_kg <= 0:
+            remaining_days = 0.0
+        elif estimated_daily_kg is not None:
+            forecast_days = remaining_fuel_kg / estimated_daily_kg
+            if math.isfinite(forecast_days):
+                remaining_days = forecast_days
+
+        self._attr_available = True
+        self._attr_native_value = remaining_days
+        self.async_write_ha_state()

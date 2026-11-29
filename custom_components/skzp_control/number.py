@@ -56,36 +56,31 @@ def _decimals_for_step(step: float) -> int:
 
 
 def _temperature_number(
-    unique_suffix: str,
     icon: str,
     min_value: float,
     max_value: float,
     step: float,
+    *,
+    controller_key: str | None = None,
 ) -> dict[str, Any]:
     """Tworzy definicję parametru temperatury."""
-    return {
-        "unique_suffix": unique_suffix,
-        "unit": "°C",
-        "min": min_value,
-        "max": max_value,
-        "step": step,
-        "icon": icon,
-        "divider": 100,
-    }
+    return _number(
+        icon, "°C", min_value, max_value, step, divider=100, controller_key=controller_key
+    )
 
 
 def _number(
-    unique_suffix: str,
     icon: str,
     unit: str | None,
     min_value: float,
     max_value: float,
     step: float,
+    *,
     divider: int | None = None,
+    controller_key: str | None = None,
 ) -> dict[str, Any]:
     """Tworzy definicję parametru liczbowego."""
     meta: dict[str, Any] = {
-        "unique_suffix": unique_suffix,
         "unit": unit,
         "min": min_value,
         "max": max_value,
@@ -94,19 +89,20 @@ def _number(
     }
     if divider is not None:
         meta["divider"] = divider
+    if controller_key is not None:
+        meta["controller_key"] = controller_key
     return meta
 
 
-_CIRCUIT_NUMBER_TEMPLATES: tuple[dict[str, Any], ...] = (
+_CIRCUIT_NUMBER_TEMPLATES: dict[str, dict[str, Any]] = {
     # Mieszacz
-    {
+    "mixer_opening_min": {
         "keys": {
             1: ("C022", "CH1MixValueMin",),
             2: ("C122",),
             3: ("C222",),
         },
         "definition": _number(
-            "mixer_opening_min",
             "mdi:valve-closed",
             "%",
             0,
@@ -115,14 +111,13 @@ _CIRCUIT_NUMBER_TEMPLATES: tuple[dict[str, Any], ...] = (
         ),
         "paired_max": "mixer_opening_max",
     },
-    {
+    "mixer_opening_max": {
         "keys": {
             1: ("C023", "CH1MixValueMax",),
             2: ("C123",),
             3: ("C223",),
         },
         "definition": _number(
-            "mixer_opening_max",
             "mdi:valve-open",
             "%",
             10,
@@ -130,14 +125,13 @@ _CIRCUIT_NUMBER_TEMPLATES: tuple[dict[str, Any], ...] = (
             1,
         ),
     },
-    {
+    "mixer_gain": {
         "keys": {
             1: ("C024", "CH1MixGain",),
             2: ("C124",),
             3: ("C224",),
         },
         "definition": _number(
-            "mixer_gain",
             "mdi:signal",
             None,
             2,
@@ -145,14 +139,13 @@ _CIRCUIT_NUMBER_TEMPLATES: tuple[dict[str, Any], ...] = (
             1,
         ),
     },
-    {
+    "mixer_stabilization_time": {
         "keys": {
             1: ("C025", "CH1MixPeriod",),
             2: ("C125",),
             3: ("C225",),
         },
         "definition": _number(
-            "mixer_stabilization_time",
             "mdi:timer-sync-outline",
             "s",
             15,
@@ -162,28 +155,26 @@ _CIRCUIT_NUMBER_TEMPLATES: tuple[dict[str, Any], ...] = (
     },
 
     # Temperatury
-    {
+    "mixer_temp_setpoint": {
         "keys": {
             1: ("C027", "CH1MixTempBase",),
             2: ("C127",),
             3: ("C227",),
         },
         "definition": _temperature_number(
-            "mixer_temp_setpoint",
             "mdi:thermometer-check",
             15,
             75,
             1,
         ),
     },
-    {
+    "mixer_temp_min": {
         "keys": {
             1: ("C028", "CH1MixTempMin",),
             2: ("C128",),
             3: ("C228",),
         },
         "definition": _temperature_number(
-            "mixer_temp_min",
             "mdi:thermometer-chevron-down",
             12,
             50,
@@ -191,28 +182,26 @@ _CIRCUIT_NUMBER_TEMPLATES: tuple[dict[str, Any], ...] = (
         ),
         "paired_max": "mixer_temp_max",
     },
-    {
+    "mixer_temp_max": {
         "keys": {
             1: ("C029", "CH1MixTempMax",),
             2: ("C129",),
             3: ("C229",),
         },
         "definition": _temperature_number(
-            "mixer_temp_max",
             "mdi:thermometer-chevron-up",
             20,
             80,
             1,
         ),
     },
-    {
+    "mixer_temp_reduction": {
         "keys": {
             1: ("C046",),
             2: ("C146",),
             3: ("C246",),
         },
         "definition": _temperature_number(
-            "mixer_temp_reduction",
             "mdi:thermometer-minus",
             0,
             20,
@@ -220,12 +209,11 @@ _CIRCUIT_NUMBER_TEMPLATES: tuple[dict[str, Any], ...] = (
         ),
     },
     # Ochrona powrotu CO1
-    {
+    "return_temp_min": {
         "keys": {
             1: ("C030", "CH1ReturnTempCmd",),
         },
         "definition": _temperature_number(
-            "return_temp_min",
             "mdi:thermometer",
             30,
             80,
@@ -233,42 +221,39 @@ _CIRCUIT_NUMBER_TEMPLATES: tuple[dict[str, Any], ...] = (
         ),
     },
     # Regulator pokojowy
-    {
+    "room_comfort_temp": {
         "keys": {
             1: ("C013", "CH1RoomTempCom",),
             2: ("C113",),
             3: ("C213",),
         },
         "definition": _temperature_number(
-            "room_comfort_temp",
             "mdi:thermometer-high",
             7,
             50,
             0.1,
         ),
     },
-    {
+    "room_eco_temp": {
         "keys": {
             1: ("C014", "CH1RoomTempEco",),
             2: ("C114",),
             3: ("C214",),
         },
         "definition": _temperature_number(
-            "room_eco_temp",
             "mdi:thermometer-low",
             7,
             30,
             0.1,
         ),
     },
-    {
+    "room_hysteresis": {
         "keys": {
             1: ("C015", "CH1RoomHist",),
             2: ("C115",),
             3: ("C215",),
         },
         "definition": _temperature_number(
-            "room_hysteresis",
             "mdi:thermometer-lines",
             0.1,
             2.0,
@@ -277,14 +262,13 @@ _CIRCUIT_NUMBER_TEMPLATES: tuple[dict[str, Any], ...] = (
     },
 
     # Regulator pogodowy
-    {
+    "weather_correction": {
         "keys": {
             1: ("C018", "WeaCorr",),
             2: ("C118",),
             3: ("C218",),
         },
         "definition": _number(
-            "weather_correction",
             "mdi:tune-variant",
             "",
             0,
@@ -293,14 +277,13 @@ _CIRCUIT_NUMBER_TEMPLATES: tuple[dict[str, Any], ...] = (
         ),
         "suffix_overrides": {"WeaCorr": "weather_correction"},
     },
-    {
+    "weather_stop_temp": {
         "keys": {
             1: ("C040", "WeaTempStopCH1",),
             2: ("C140", "WeaTempStopCH2",),
             3: ("C240",),
         },
         "definition": _temperature_number(
-            "weather_stop_temp",
             "mdi:thermometer-off",
             5,
             40,
@@ -311,17 +294,15 @@ _CIRCUIT_NUMBER_TEMPLATES: tuple[dict[str, Any], ...] = (
             "WeaTempStopCH2": "weather_stop_temp_ch2",
         },
     },
-)
+}
 
 
 def _build_circuit_numbers() -> dict[str, dict[str, Any]]:
     """Rozwija jawne klucze, zachowując kolejność obiegów i ich odpowiedników."""
     descriptions = {}
     alternatives = {}
-    templates = {template["definition"]["unique_suffix"]: template
-                 for template in _CIRCUIT_NUMBER_TEMPLATES}
     for circuit in range(1, 4):
-        for template in _CIRCUIT_NUMBER_TEMPLATES:
+        for suffix, template in _CIRCUIT_NUMBER_TEMPLATES.items():
             keys = template["keys"].get(circuit, ())
             meta = template["definition"]
             overrides = template.get("suffix_overrides", {})
@@ -329,237 +310,238 @@ def _build_circuit_numbers() -> dict[str, dict[str, Any]]:
                 target = descriptions if index == 0 else alternatives
                 target[key] = {
                     **meta,
-                    "unique_suffix": overrides.get(key, f"ch{circuit}_{meta['unique_suffix']}"),
+                    "unique_suffix": overrides.get(key, f"ch{circuit}_{suffix}"),
                 }
                 if paired_max := template.get("paired_max"):
-                    target[key]["paired_max"] = templates[paired_max]["keys"][circuit][index]
+                    max_keys = _CIRCUIT_NUMBER_TEMPLATES[paired_max]["keys"]
+                    target[key]["paired_max"] = max_keys[circuit][index]
     return {**descriptions, **alternatives}
 
 
-NUMBER_DESCRIPTIONS = {
+_NUMBER_DEFINITIONS = {
     # Kocioł
-    "BoilerTempCmd": _temperature_number(
-        "boiler_temp_setpoint",
+    "boiler_temp_setpoint": _temperature_number(
         "mdi:thermometer-check",
         40,
         90,
         1,
+        controller_key="BoilerTempCmd",
     ),
-    "BuIntHist": _temperature_number(
-        "boiler_hysteresis",
+    "boiler_hysteresis": _temperature_number(
         "mdi:thermometer-lines",
         2,
         16,
         1,
+        controller_key="BuIntHist",
     ),
-    "K007": _temperature_number(
-        "boiler_temp_reduction",
+    "boiler_temp_reduction": _temperature_number(
         "mdi:thermometer-minus",
         0,
         30,
         1,
+        controller_key="K007",
     ),
 
     # Palnik
-    "BuOptNoFireTime": _number(
-        "no_fire_time",
+    "no_fire_time": _number(
         "mdi:timer-alert-outline",
         "min",
         3,
         600,
         1,
+        controller_key="BuOptNoFireTime",
     ),
-    "BuOptClrPeriod": _number(
-        "clean_period",
+    "clean_period": _number(
         "mdi:timer-sync-outline",
         "min",
         0,
         180,
         5,
+        controller_key="BuOptClrPeriod",
     ),
-    "BuOptClrTime": _number(
-        "clean_time",
+    "clean_time": _number(
         "mdi:timer-outline",
         "s",
         1,
         40,
         1,
+        controller_key="BuOptClrTime",
     ),
 
     # Modulacja
-    "BuModulMin": {
+    "modulation_min": {
         **_number(
-            "modulation_min",
             "mdi:gauge-low",
             "%",
             5,
             100,
             1,
+            controller_key="BuModulMin",
         ),
-        "paired_max": "BuModulMax",
+        "paired_max": "modulation_max",
     },
-    "BuModulMax": _number(
-        "modulation_max",
+    "modulation_max": _number(
         "mdi:gauge-full",
         "%",
         5,
         100,
         1,
+        controller_key="BuModulMax",
     ),
-    "B026": _number(
-        "modulation_dynamics",
+    "modulation_dynamics": _number(
         "mdi:speedometer",
         "",
         0,
         7,
         1,
+        controller_key="B026",
     ),
-    "BuTimeAboveMax": _number(
-        "overtemp_time",
+    "overtemp_time": _number(
         "mdi:timer-alert-outline",
         "min",
         0,
         600,
         1,
+        controller_key="BuTimeAboveMax",
     ),
 
     # Paliwo
-    "BuFuelCorr": _number(
-        "fuel_correction",
+    "fuel_correction": _number(
         "mdi:plus-minus-variant",
         "%",
         -50,
         200,
         1,
+        controller_key="BuFuelCorr",
     ),
-    "BuFuelCaloric": _number(
-        "fuel_caloric",
+    "fuel_caloric": _number(
         "mdi:fire",
         "kWh/kg",
         1,
         20,
         0.1,
         divider=10,
+        controller_key="BuFuelCaloric",
     ),
 
     # Spaliny
-    "ExhaustTempMax": _temperature_number(
-        "exhaust_temp_max",
+    "exhaust_temp_max": _temperature_number(
         "mdi:thermometer-alert",
         90,
         300,
         1,
+        controller_key="ExhaustTempMax",
     ),
 
     # Czuwanie
-    "BuSbyFeedTime": _number(
-        "standby_feed_time",
+    "standby_feed_time": _number(
         "mdi:timer-play-outline",
         "s",
         0,
         60,
         1,
+        controller_key="BuSbyFeedTime",
     ),
-    "BuSbyPeriod": _number(
-        "standby_period",
+    "standby_period": _number(
         "mdi:timer-pause-outline",
         "min",
         1,
         60,
         1,
+        controller_key="BuSbyPeriod",
     ),
-    "BuSbyAirPwr": _number(
-        "standby_air",
+    "standby_air": _number(
         "mdi:fan",
         "%",
         5,
         100,
         1,
+        controller_key="BuSbyAirPwr",
     ),
-    "BuSbyAirTime": _number(
-        "standby_air_time",
+    "standby_air_time": _number(
         "mdi:fan-clock",
         "s",
         10,
         120,
         1,
+        controller_key="BuSbyAirTime",
     ),
-    "B059": _number(
-        "standby_exit_time",
+    "standby_exit_time": _number(
         "mdi:timer-outline",
         "s",
         0,
         300,
         5,
+        controller_key="B059",
     ),
 
     # Powietrze
-    "BuAirMin": {
+    "air_min": {
         **_number(
-            "air_min",
             "mdi:fan-chevron-down",
             "%",
             1,
             100,
             1,
+            controller_key="BuAirMin",
         ),
-        "paired_max": "BuAirMax",
+        "paired_max": "air_max",
     },
-    "BuAirMax": _number(
-        "air_max",
+    "air_max": _number(
         "mdi:fan-chevron-up",
         "%",
         10,
         100,
         1,
+        controller_key="BuAirMax",
     ),
-    "BuAditAir": _number(
-        "feed_air_boost",
+    "feed_air_boost": _number(
         "mdi:fan-plus",
         "%",
         0,
         50,
         1,
+        controller_key="BuAditAir",
     ),
 
     # Interwał
-    "BuIntFeedTime": _number(
-        "interval_feed_time",
+    "interval_feed_time": _number(
         "mdi:timer-play-outline",
         "s",
         1,
         60,
         0.1,
         divider=10,
+        controller_key="BuIntFeedTime",
     ),
-    "BuIntBreakTime": _number(
-        "interval_break_time",
+    "interval_break_time": _number(
         "mdi:timer-pause-outline",
         "s",
         1,
         120,
         0.1,
         divider=10,
+        controller_key="BuIntBreakTime",
     ),
-    "BuIntAirPwr": _number(
-        "interval_air",
+    "interval_air": _number(
         "mdi:fan",
         "%",
         1,
         100,
         1,
+        controller_key="BuIntAirPwr",
     ),
 
     # Podajnik
-    "BuOptFdrEff": {
+    "feeder_efficiency": {
         **_number(
-            "feeder_efficiency",
             "mdi:scale",
             "kg/h",
             2,
             200,
-            0.05,
+            0.1,
             divider=100,
+            controller_key="BuOptFdrEff",
         ),
         "model_overrides": {
             "SKZP-02T": {
@@ -570,90 +552,103 @@ NUMBER_DESCRIPTIONS = {
             },
         },
     },
-    "BuOptFdrFTime": _number(
-        "max_feed_time",
+    "max_feed_time": _number(
         "mdi:timer-play-outline",
         "s",
         2,
         30,
         1,
+        controller_key="BuOptFdrFTime",
     ),
 
     # Moc kotła
-    "BuOptPwr": _number(
-        "boiler_power",
+    "boiler_power": _number(
         "mdi:lightning-bolt-outline",
         "kW",
         8,
         150,
         1,
+        controller_key="BuOptPwr",
     ),
 
     # CWU
-    "DHWTempCmd": _temperature_number(
-        "dhw_temp_setpoint",
+    "dhw_temp_setpoint": _temperature_number(
         "mdi:thermometer-water",
         20,
         85,
         1,
+        controller_key="DHWTempCmd",
     ),
-    "DHWHist": _temperature_number(
-        "dhw_hysteresis",
+    "dhw_hysteresis": _temperature_number(
         "mdi:thermometer-lines",
         1,
         25,
         1,
+        controller_key="DHWHist",
     ),
-    "DHWOverH": _temperature_number(
-        "dhw_overshoot",
+    "dhw_overshoot": _temperature_number(
         "mdi:thermometer-plus",
         0,
         20,
         1,
+        controller_key="DHWOverH",
     ),
 
     # Cyrkulacja CWU
-    "DHWCTempON": _temperature_number(
-        "dhwc_temp_on",
+    "dhwc_temp_on": _temperature_number(
         "mdi:thermometer-water",
         30,
         60,
         1,
+        controller_key="DHWCTempON",
     ),
-    "DHWCWork": _number(
-        "dhwc_work_time",
+    "dhwc_work_time": _number(
         "mdi:timer-play-outline",
         "min",
         1,
         20,
         1,
+        controller_key="DHWCWork",
     ),
-    "DHWCBrake": _number(
-        "dhwc_break_time",
+    "dhwc_break_time": _number(
         "mdi:timer-pause-outline",
         "min",
         0,
         30,
         1,
+        controller_key="DHWCBrake",
     ),
     # Bufor
-    "D203": _temperature_number(
-        "buffer_temp_setpoint",
+    "buffer_temp_setpoint": _temperature_number(
         "mdi:thermometer-check",
         10,
         90,
         1,
+        controller_key="D203",
     ),
-    "D204": _temperature_number(
-        "buffer_hysteresis",
+    "buffer_hysteresis": _temperature_number(
         "mdi:thermometer-lines",
         2,
         40,
         1,
+        controller_key="D204",
     ),
-
-    **_build_circuit_numbers(),
 }
+
+
+def _build_number_descriptions() -> dict[str, dict[str, Any]]:
+    """Indeksuje definicje według kluczy używanych przez sterownik."""
+    descriptions = {}
+    for suffix, definition in _NUMBER_DEFINITIONS.items():
+        metadata = dict(definition, unique_suffix=suffix)
+        key = metadata.pop("controller_key")
+        if paired_max := metadata.get("paired_max"):
+            metadata["paired_max"] = _NUMBER_DEFINITIONS[paired_max]["controller_key"]
+        descriptions[key] = metadata
+    return {**descriptions, **_build_circuit_numbers()}
+
+
+NUMBER_DESCRIPTIONS = _build_number_descriptions()
 
 
 def get_number_descriptions(
