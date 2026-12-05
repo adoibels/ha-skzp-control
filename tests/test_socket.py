@@ -43,11 +43,15 @@ class SocketTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(c.available)
         self.assertIsNone(c._task); self.assertIsNone(c._watchdog_task)
 
-    async def test_valid_frame_before_invalid_frame_is_retained(self):
+    async def test_receive_keeps_valid_frames_around_invalid_frame(self):
         from helpers import Writer, make_client
-        w=Writer(); c=make_client(w)
-        w.reader.feed_data(b'{"x":1}{"Token":secret}')
-        messages=await c.receive()
-        self.assertEqual(next(messages).fields,{'x':1})
-        with self.assertRaises(ValueError): next(messages)
-        self.assertEqual(c.data['x'],1)
+
+        writer = Writer()
+        client = make_client(writer)
+        initial_data = client.data.copy()
+        writer.reader.feed_data(b'{"x":1}{"Token":broken}{"y":2}')
+
+        messages = await client.receive()
+
+        self.assertEqual([message.fields for message in messages], [{"x": 1}, {"y": 2}])
+        self.assertEqual(client.data, initial_data | {"x": 1, "y": 2})

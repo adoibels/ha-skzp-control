@@ -14,12 +14,6 @@ class ParserTests(unittest.TestCase):
         with self.assertNoLogs('skzp_control.frame_parser', level='DEBUG'):
             list(parser.feed(b'{'))
 
-    def test_rejected_frame_log_without_content(self):
-        with self.assertLogs('skzp_control.frame_parser', level='DEBUG') as logs:
-            with self.assertRaises(ValueError):
-                list(FrameParser(65536).feed(b'{"Token": SECRET}'))
-        self.assertNotIn('SECRET', '\n'.join(logs.output))
-
     def test_all_packet_boundaries(self):
         obj = {'FrameType': 'SkzpData', 'text': 'żółć } { " \\', 'nested': {'list': [1, {'x': 2}]}}
         raw = json.dumps(obj, ensure_ascii=False).encode()
@@ -49,9 +43,16 @@ class ParserTests(unittest.TestCase):
             list(p.feed(b'{"x":"' + b'x' * 100000))
         self.assertLessEqual(len(p._buffer), 32)
 
-    def test_invalid_frames_do_not_leak_contents(self):
+    def test_invalid_frames_are_skipped_and_logged_without_content(self):
         for raw in (b'{"Token": SECRET}', b'{"x":"\xff"}', b'{"x": [1,]}'):
-            with self.assertRaisesRegex(ValueError, '^Received invalid JSON frame$'):
-                list(FrameParser(65536).feed(raw))
+            with self.subTest(raw=raw):
+                parser = FrameParser(65536)
+                with self.assertLogs("skzp_control.frame_parser", level="DEBUG") as logs:
+                    frames = list(parser.feed(raw + b'{"x":1}'))
+                self.assertEqual(frames, [{"x": 1}])
+                self.assertEqual(parser.buffered_bytes, 0)
+                self.assertEqual(len(logs.records), 1)
+                self.assertIn("invalid JSON or UTF-8", logs.records[0].getMessage())
+                self.assertNotIn("SECRET", logs.records[0].getMessage())
 
 
