@@ -10,7 +10,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock, patch
 
 import support
-from skzp_control import localization
+from skzp_control import localization, profiles
 from skzp_control.entity_layout import entity_location
 from skzp_control.parameter_resolver import (
     get_parameter_value,
@@ -113,11 +113,52 @@ class TranslationTests(unittest.TestCase):
                         prefix = 'CO' if language == 'pl' else 'CH'
                         self.assertTrue(name.startswith(prefix + entity._attr_translation_placeholders['number'] + ' '))
 
+    def test_technix_operation_names_are_used_in_entities_and_profiles(self):
+        modules = definition_modules()
+        number = modules["skzp_control.number"]
+        initialize = load_function("number.py", "__init__", {
+            "entity_translation": localization.entity_translation,
+            "_decimals_for_step": lambda step: 1,
+            "EntityCategory": SimpleNamespace(CONFIG="config"),
+        })
+        names = {
+            "BuIntFeedTime": ("feed_time", "Podawanie", "Feed time", "Praca Podawanie"),
+            "BuIntBreakTime": ("break_time", "Przerwa", "Pause time", "Praca Przerwa"),
+        }
+        with patch.dict("sys.modules", modules):
+            for model, identity, translation_prefix in (
+                ("SKZP-05T", "BAZA_V7.05_TECHNIX", "work"),
+                ("SKZP-05S", "SKZP-05S_V5.71", "interval"),
+            ):
+                client = SimpleNamespace(
+                    model=model, data={"DevType": identity, **dict.fromkeys(names, "20")},
+                    translate=lambda key, **kwargs: key,
+                )
+                definitions = number.get_number_descriptions(model, client.data)
+                catalog = profiles.setting_catalog(client)
+                for key, (suffix, label_pl, label_en, name_pl) in names.items():
+                    with self.subTest(model=model, key=key):
+                        entity = SimpleNamespace(_init_pending_change=lambda: None)
+                        initialize(entity, client, SimpleNamespace(entry_id="entry"), key, definitions[key])
+                        translation_key = f"{translation_prefix}_{suffix}"
+                        self.assertEqual(entity._attr_unique_id, f"entry_interval_{suffix}")
+                        self.assertEqual(entity._attr_translation_key, translation_key)
+                        self.assertEqual(catalog[key].name(client), f"entity.number.{translation_key}.name")
+                        if model == "SKZP-05T":
+                            for lang, label, name in (
+                                ("pl", label_pl, name_pl), ("en", label_en, f"Operation {label_en}"),
+                            ):
+                                strings = translation_strings(lang)
+                                option_id = localization.selection_translation_key(translation_key)
+                                self.assertEqual(option_id, suffix)
+                                self.assertEqual(strings["selector"]["entity_selection"]["options"][option_id], label)
+                                self.assertEqual(strings["entity"]["number"][translation_key]["name"], name)
+
     def test_runtime_names_states_and_shared_errors_use_native_translation_cache(self):
         raw = {language: json.loads((support.ROOT / f'translations/{language}.json').read_text(encoding='utf-8'))
                    for language in ('pl', 'en')}
         strings = {language: translation_strings(language) for language in raw}
-        self.assertEqual(len(raw['en']['selector']['entity_selection']['options']), 71)
+        self.assertEqual(len(raw['en']['selector']['entity_selection']['options']), 73)
         def flatten(value, prefix):
             result = {}
             for key, item in value.items():

@@ -27,7 +27,7 @@ class CircuitNumberTests(TestCase):
         self.assertEqual(keys[keys.index("BuFuelCorr") + 1], "BuFuelCaloric")
         for model in ("SKZP-02S", "SKZP-02T", "SKZP-04P", "SKZP-05S", "SKZP-05PW"):
             with self.subTest(model=model):
-                descriptions = module.get_number_descriptions(model, model)
+                descriptions = module.get_number_descriptions(model, {"DevType": model})
                 feeder = descriptions["BuOptFdrEff"]
                 self.assertEqual(
                     (feeder["unit"], feeder["min"], feeder["max"], feeder["step"], feeder["divider"]),
@@ -40,7 +40,7 @@ class CircuitNumberTests(TestCase):
                 self.assertEqual("BuFuelCorr" in descriptions, not caloric)
                 feeder["max"] = -1
                 self.assertEqual(module.NUMBER_DESCRIPTIONS["BuOptFdrEff"]["max"], 200)
-                self.assertNotEqual(module.get_number_descriptions(model, model)["BuOptFdrEff"]["max"], -1)
+                self.assertNotEqual(module.get_number_descriptions(model, {"DevType": model})["BuOptFdrEff"]["max"], -1)
 
     def test_circuit_metadata_and_order(self):
         descriptions = load_definitions()

@@ -45,8 +45,11 @@ from .const import (
     WATCHDOG_INTERVAL_SECONDS,
 )
 from .device import (
+    SKZP05T_MODEL,
     detect_device_model,
     detect_firmware_version,
+    detect_supported_device_model,
+    get_technix_write_keys,
 )
 
 from .localization import async_load_localizations, translate
@@ -291,8 +294,8 @@ class SkzpCoordinator(SkzpClient):
 
     @property
     def model(self) -> str:
-        """Zwraca rozpoznany model; SKZP oznacza model nierozpoznany."""
-        return detect_device_model(self.data.get("DevType"))
+        """Zwraca model sterownika z obsługiwanym oprogramowaniem."""
+        return detect_supported_device_model(self.data.get("DevType"))
 
     async def wait_for_data(self, timeout: float = 5.0) -> bool:
         """Oczekuje na pełną ramkę danych i informację o modelu."""
@@ -572,6 +575,15 @@ class SkzpCoordinator(SkzpClient):
 
     async def send_command(self, parameters: dict, *, profile: bool = False) -> None:
         """Wysyła komendę i tłumaczy błędy komunikacji na błędy Home Assistant."""
+        dev_type = self.data.get("DevType")
+        if detect_device_model(dev_type) == SKZP05T_MODEL and not (
+            parameters
+            and parameters.keys() <= get_technix_write_keys(dev_type)
+        ):
+            raise HomeAssistantError(
+                translation_domain=DOMAIN,
+                translation_key="unsupported_controller_command",
+            )
         if getattr(self, "profile_import_active", False) and not profile:
             raise HomeAssistantError(translation_domain=DOMAIN,
                 translation_key="profile_busy")

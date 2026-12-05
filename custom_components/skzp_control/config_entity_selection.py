@@ -50,7 +50,6 @@ def build_entity_choices(
     )
     from .switch import SWITCH_KEYS, get_switch_descriptions
 
-    device_identity = device_data.get("DevType") or model
     context = EntitySupportContext.from_device(model, device_data)
     choices: list[EntityChoice] = []
 
@@ -101,16 +100,21 @@ def build_entity_choices(
         if is_output_supported(device_data, index):
             add("binary_sensor", key, key.lower())
 
-    number_descriptions = get_number_descriptions(model, device_identity)
+    number_descriptions = get_number_descriptions(model, device_data)
     for key, metadata in number_descriptions.items():
         if is_parameter_definition_supported(
             device_data,
             key,
             number_descriptions,
         ):
-            add("number", key, metadata["unique_suffix"])
+            add(
+                "number",
+                key,
+                metadata["unique_suffix"],
+                metadata.get("selection_translation_key", metadata.get("translation_key")),
+            )
 
-    for description in get_select_descriptions(model):
+    for description in get_select_descriptions(model, device_data):
         if is_parameter_definition_supported(
             device_data,
             description.data_key,
@@ -118,7 +122,7 @@ def build_entity_choices(
         ):
             add("select", description.data_key, description.unique_suffix)
 
-    for description in get_switch_descriptions(model, device_identity):
+    for description in get_switch_descriptions(model, device_data):
         if is_parameter_definition_supported(
             device_data,
             description.data_key,

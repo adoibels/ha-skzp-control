@@ -75,8 +75,9 @@ from .coordinator import format_communication_error
 from .device import (
     DEFAULT_DEVICE_MODEL,
     SUPPORTED_DEVICE_MODELS,
-    detect_device_model,
     detect_firmware_version,
+    detect_supported_device_model,
+    device_model_label,
 )
 from .entity_layout import (
     PAGE_BOILER_BURNER,
@@ -111,10 +112,10 @@ class CannotReadDeviceError(Exception):
 
 
 class UnsupportedDeviceError(Exception):
-    """Odebrano ramkę modelu, którego integracja nie obsługuje."""
+    """Odebrano dane nieobsługiwanego modelu lub wersji oprogramowania."""
 
     def __init__(self, dev_type: str, frame: dict[str, Any]) -> None:
-        super().__init__("Unsupported controller model")
+        super().__init__("Unsupported controller model or firmware version")
         self.dev_type = dev_type
         self.frame = dict(frame)
 
@@ -228,10 +229,10 @@ async def _async_get_device_info(
                     ):
                         continue
 
-                    model = detect_device_model(dev_type)
+                    model = detect_supported_device_model(dev_type)
                     if model not in SUPPORTED_DEVICE_MODELS:
                         _LOGGER.debug(
-                            "[SKZP Control] %s:%s — Detected unsupported controller model: %s.",
+                            "[SKZP Control] %s:%s — Unsupported controller model or firmware (%s).",
                             host,
                             port,
                             dev_type,
@@ -701,7 +702,10 @@ class SkzpConfigFlow(_EntitySelectionFlowMixin, config_entries.ConfigFlow, domai
         return self.async_show_menu(
             step_id="selection_method",
             menu_options=["quick", "advanced"],
-            description_placeholders={"model": self._device_model, "firmware": firmware},
+            description_placeholders={
+                "model": device_model_label(self._device_model),
+                "firmware": firmware,
+            },
         )
 
     async def async_step_quick(
@@ -754,7 +758,7 @@ class SkzpConfigFlow(_EntitySelectionFlowMixin, config_entries.ConfigFlow, domai
         host = self._connection_data[CONF_HOST]
         model = self._device_model or DEFAULT_DEVICE_MODEL
         return self.async_create_entry(
-            title=f"{model} ({host})",
+            title=f"{device_model_label(model)} ({host})",
             data=self._connection_data,
             options=entity_selection_options(
                 self._advanced_options, self._choices, self._disabled_entities
@@ -788,7 +792,7 @@ class SkzpConfigFlow(_EntitySelectionFlowMixin, config_entries.ConfigFlow, domai
                     return self.async_update_reload_and_abort(
                         entry,
                         unique_id=f"{host}:{port}",
-                        title=f"{model} ({host})",
+                        title=f"{device_model_label(model)} ({host})",
                         data_updates={},
                         reload_even_if_entry_is_unchanged=False,
                     )
@@ -812,7 +816,7 @@ class SkzpConfigFlow(_EntitySelectionFlowMixin, config_entries.ConfigFlow, domai
                     return self.async_update_reload_and_abort(
                         entry,
                         unique_id=f"{host}:{port}",
-                        title=f"{model} ({host})",
+                        title=f"{device_model_label(model)} ({host})",
                         data_updates=updated_data,
                         reload_even_if_entry_is_unchanged=False,
                     )

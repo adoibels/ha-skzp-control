@@ -31,8 +31,8 @@ _SELECTION_LABELS = {
     for target, sources in {
         "temp_setpoint": ("boiler_temp_setpoint", "dhw_temp_setpoint", "buffer_temp_setpoint"),
         "hysteresis": ("boiler_hysteresis", "dhw_hysteresis", "buffer_hysteresis", "room_hysteresis"),
-        "feed_time": ("standby_feed_time", "interval_feed_time"),
-        "break_time": ("standby_period", "interval_break_time", "dhwc_break_time"),
+        "feed_time": ("standby_feed_time", "interval_feed_time", "work_feed_time"),
+        "break_time": ("standby_period", "interval_break_time", "work_break_time", "dhwc_break_time"),
         "air": ("standby_air", "interval_air"),
         "enabled": ("buffer", "return_protection", "mixer"),
         "work_mode": ("burner_mode", "dhw_mode", "dhwc_mode", "boiler_mode", "mode", "room_mode"),

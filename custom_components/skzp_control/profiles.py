@@ -17,7 +17,7 @@ from .const import (
     CONF_BOILER_TEMP_MAX, DEFAULT_BOILER_TEMP_MAX, MIN_BOILER_TEMP_MAX,
     MAX_BOILER_TEMP_MAX,
 )
-from .device import detect_device_model, SUPPORTED_DEVICE_MODELS
+from .device import SUPPORTED_DEVICE_MODELS, detect_device_model
 from .parameter_resolver import (
     get_parameter_value, is_parameter_definition_supported, parameter_candidates,
     resolve_parameter_key, resolve_parameter_write_key, resolve_parameter_write_value,
@@ -93,7 +93,8 @@ class Setting:
         return client.translate(f"entity.select.{self.suffix}.state.{value}", language=language)
 
     def name(self, client, *, language=None) -> str:
-        return client.translate(f"entity.{self.platform}.{self.suffix}.name", language=language)
+        translation_key = self.meta.get("translation_key", self.suffix)
+        return client.translate(f"entity.{self.platform}.{translation_key}.name", language=language)
 
 
 def setting_catalog(client) -> dict[str, Setting]:
@@ -103,20 +104,20 @@ def setting_catalog(client) -> dict[str, Setting]:
     from .switch import get_switch_descriptions, SWITCH_KEYS
 
     data = client.data
-    numbers = get_number_descriptions(client.model, data.get("DevType"))
+    numbers = get_number_descriptions(client.model, data)
     result = {}
     for key, source in numbers.items():
         if not is_parameter_definition_supported(data, key, numbers):
             continue
         meta = dict(source)
         result[key] = Setting("number", meta["unique_suffix"], meta)
-    for desc in get_select_descriptions(client.model):
+    for desc in get_select_descriptions(client.model, data):
         key = desc.data_key
         if is_parameter_definition_supported(data, key, SELECT_KEYS):
             modes = _modes_for_value(key, resolve_parameter_key(data, key),
                                      get_parameter_value(data, key), desc.modes)
             result[key] = Setting("select", desc.unique_suffix, {"modes": modes})
-    for desc in get_switch_descriptions(client.model, data.get("DevType")):
+    for desc in get_switch_descriptions(client.model, data):
         key = desc.data_key
         if is_parameter_definition_supported(data, key, SWITCH_KEYS):
             result[key] = Setting("switch", desc.unique_suffix,

@@ -38,6 +38,7 @@ FIELD_EXHAUST = "exhaust"
 FIELD_STANDBY = "standby"
 FIELD_AIR = "air"
 FIELD_INTERVAL = "interval"
+FIELD_BURNER_WORK = "burner_work"
 FIELD_FEEDER = "feeder"
 FIELD_BOILER_POWER = "boiler_power"
 FIELD_BUFFER = "buffer"
@@ -142,6 +143,17 @@ ENTITY_LAYOUT = (
         SECTION_CONFIGURATION,
         FIELD_INTERVAL,
         ("interval_feed_time", "interval_break_time", "interval_air"),
+    ),
+    (
+        PAGE_BOILER_BURNER,
+        SECTION_CONFIGURATION,
+        FIELD_BURNER_WORK,
+        (
+            "work_feed_time",
+            "work_break_time",
+            "work_air_min",
+            "work_air_max",
+        ),
     ),
     (
         PAGE_BOILER_BURNER,

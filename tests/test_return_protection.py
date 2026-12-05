@@ -4,10 +4,11 @@ import ast
 from dataclasses import dataclass
 from types import SimpleNamespace
 from unittest import TestCase
+from unittest.mock import patch
 
 import support
 from support import ROOT
-from helpers import load_definitions, load_function
+from helpers import definition_modules, load_definitions, load_function
 from skzp_control import device
 from skzp_control.parameter_resolver import (
     get_parameter_value,
@@ -29,14 +30,17 @@ class ReturnProtectionTests(TestCase):
         self.assertEqual(resolve_parameter_write_value("CH1ReturnProtAct", "0"), "Off")
         self.assertEqual(resolve_parameter_write_value("CH1ReturnTempCmd", "3000"), "3000")
 
+    @patch.dict("sys.modules", definition_modules())
     def test_temperature_range_and_models(self):
         definitions = load_definitions()
         meta = definitions["C030"]
         self.assertEqual((meta["min"], meta["max"], meta["step"], meta["divider"]), (30, 80, 1, 100))
-        env = {**vars(device), "NUMBER_DESCRIPTIONS": definitions, "Any": object}
+        env = {**vars(device), "NUMBER_DESCRIPTIONS": definitions, "Any": object,
+               "resolve_parameter_write_key": resolve_parameter_write_key}
         get_numbers = load_function("number.py", "get_number_descriptions", env)
         for model in device.SUPPORTED_DEVICE_MODELS:
-            numbers = get_numbers(model, model)
+            identity = "BAZA_V7.04E_TECHNIX" if model == device.SKZP05T_MODEL else model
+            numbers = get_numbers(model, {"DevType": identity})
             self.assertEqual(numbers["C030"], numbers["CH1ReturnTempCmd"])
             self.assertIsNot(numbers["C030"], numbers["CH1ReturnTempCmd"])
             for data, expected in (
@@ -51,6 +55,7 @@ class ReturnProtectionTests(TestCase):
                 ]
                 self.assertEqual(selected, expected)
 
+    @patch.dict("sys.modules", definition_modules())
     def test_switch_models_and_confirmation_values(self):
         tree = ast.parse((ROOT / "switch.py").read_text(encoding="utf-8-sig"))
         names = {"SWITCH_DESCRIPTIONS", "SWITCH_KEYS"}
@@ -60,11 +65,16 @@ class ReturnProtectionTests(TestCase):
             or isinstance(node, ast.Assign)
             and any(isinstance(target, ast.Name) and target.id in names for target in node.targets)
         ]
-        env = {**vars(device), "dataclass": dataclass}
+        env = {**vars(device), "dataclass": dataclass,
+               "resolve_parameter_write_key": resolve_parameter_write_key}
         exec(compile(ast.Module(body=nodes, type_ignores=[]), "switch.py", "exec"), env)
         get_switches = load_function("switch.py", "get_switch_descriptions", env)
         for model in device.SUPPORTED_DEVICE_MODELS:
-            keys = {description.data_key for description in get_switches(model)}
+            identity = "BAZA_V7.04E_TECHNIX" if model == device.SKZP05T_MODEL else model
+            keys = {
+                description.data_key
+                for description in get_switches(model, {"DevType": identity})
+            }
             for data, expected in (
                 ({"C031": "0"}, ["C031"]),
                 ({"CH1ReturnProtAct": "Off"}, ["CH1ReturnProtAct"]),
