@@ -51,7 +51,7 @@ from .device import (
 
 from .localization import async_load_localizations, translate
 from .value_decoder import get_active_alarms
-from .frame_parser import FrameTooLargeError, InvalidFrameError
+from .frame_parser import FrameTooLargeError
 from .client.client import SkzpClient
 from .client.exceptions import ConnectionClosedError, MissingCredentialsError, NotConnectedError
 
@@ -80,8 +80,6 @@ def format_communication_error(error: Exception) -> str:
     """Zwraca bezpieczny opis i kod błędu, bez treści odebranych danych."""
     if isinstance(error, FrameTooLargeError):
         return "Received data exceeds the size limit"
-    if isinstance(error, InvalidFrameError):
-        return "Invalid JSON or UTF-8 data received"
     if isinstance(error, ConnectionClosedError):
         return "TCP connection closed by peer"
     if isinstance(error, NotConnectedError):

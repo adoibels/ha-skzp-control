@@ -14,7 +14,7 @@ from unittest.mock import AsyncMock, Mock, patch
 
 import support
 from skzp_control import entity_layout, localization
-from skzp_control.frame_parser import FrameParser
+from skzp_control.frame_parser import FrameParser, FrameTooLargeError
 from skzp_control.device import detect_device_model, SUPPORTED_DEVICE_MODELS
 from helpers import definition_modules, load_flow, load_function, translation_strings
 
@@ -585,7 +585,8 @@ if __name__ == "__main__":
 class SetupParserTests(unittest.IsolatedAsyncioTestCase):
     async def run_setup(self, chunks, limit=65536):
         class CannotRead(Exception): pass
-        env = dict(asyncio=asyncio, FrameParser=FrameParser, MAX_FRAME_BYTES=limit,
+        env = dict(asyncio=asyncio, FrameParser=FrameParser,
+            FrameTooLargeError=FrameTooLargeError, MAX_FRAME_BYTES=limit,
             CONNECTION_TIMEOUT_SECONDS=1, DEVICE_DATA_TIMEOUT_SECONDS=1,
             _LOGGER=logging.getLogger('test'), format_communication_error=str,
             CannotConnectError=ConnectionError, CannotReadDeviceError=CannotRead,
@@ -609,8 +610,26 @@ class SetupParserTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(data['x']['text'], 'żółć } {')
         self.assertEqual(data['Token'], 'test')
 
+    async def test_detects_skzp02s_after_a_damaged_frame(self):
+        # Krótka próbka z uszkodzonym kluczem i poprawną ramką jak w zgłoszeniu #1.
+        damaged = b'{"FrameType":"SkzpData","CH1RoomTempCom":"2000",t":"1632","B"CH1RoomHist":"20"}'
+        valid = (
+            b'{"FrameType":"SkzpData","BoilerTempAct":"712",'
+            b'"DevType":"SKZP-02S V2.45 2021-01-18"}'
+        )
+        for chunks in (
+            [damaged + valid],
+            [damaged[:40], damaged[40:] + valid[:15], valid[15:]],
+            [damaged, valid],
+        ):
+            with self.subTest(chunk_sizes=list(map(len, chunks))):
+                model, data = await self.run_setup(chunks)
+                self.assertEqual(model, "SKZP-02S")
+                self.assertEqual(data["BoilerTempAct"], "712")
+                self.assertNotIn("CH1RoomTempCom", data)
+
     async def test_invalid_and_large(self):
-        self.assertEqual(await self.run_setup([b'{bad}']), 'cannot_read')
+        self.assertEqual(await self.run_setup([b'{bad}', b'']), 'cannot_read')
         self.assertEqual(await self.run_setup([b'{"x":"' + b'a' * 100], limit=32), 'cannot_read')
 
     async def test_eof_and_timeout(self):

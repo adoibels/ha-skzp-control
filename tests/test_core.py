@@ -10,7 +10,7 @@ from skzp_control.client.transport import TcpTransport
 from skzp_control.client.protocol import SkzpProtocol
 from skzp_control.client.exceptions import ConnectionClosedError, NotConnectedError, MissingCredentialsError
 from skzp_control.coordinator import SkzpCoordinator, format_communication_error
-from skzp_control.frame_parser import FrameTooLargeError, InvalidFrameError
+from skzp_control.frame_parser import FrameTooLargeError
 
 from helpers import Writer, attach, make_client
 
@@ -30,7 +30,6 @@ class ProtocolTests(unittest.TestCase):
             (socket.gaierror(socket.EAI_AGAIN, 'secret'), f'Address lookup failed (error {socket.EAI_AGAIN})'),
             (ConnectionClosedError('secret'), 'TCP connection closed by peer'),
             (NotConnectedError('secret'), 'Connection unavailable or interrupted'),
-            (InvalidFrameError('secret'), 'Invalid JSON or UTF-8 data received'),
             (FrameTooLargeError('secret'), 'Received data exceeds the size limit'),
             (ValueError('secret'), 'Invalid value or data format'),
             (RuntimeError('secret'), 'RuntimeError'),
@@ -204,7 +203,7 @@ class TransportTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(support.HAError) as cm: await c.send_command({'x':1})
         self.assertEqual(cm.exception.key,'missing_command_credentials')
     async def test_reconnect_resets_parser_and_credentials(self):
-        for failure in (b'', b'bad}', b'x'*65536):
+        for failure in (b'', b'x' * 65536):
             w=Writer(); c=make_client(w,True); c.reconnect_delay=.001
             c._connect=lambda: asyncio.sleep(0)
             c._mark_data_received=lambda: None
@@ -255,7 +254,6 @@ class TransportTests(unittest.IsolatedAsyncioTestCase):
     async def test_receive_error_logs_have_address_and_safe_reason(self):
         for payload, reason in (
             (b'', 'TCP connection closed by peer'),
-            (b'{"Token": SECRET}', 'Invalid JSON or UTF-8 data received'),
             (b'{"Token":"' + b'SECRET' * 11000, 'Received data exceeds the size limit'),
         ):
             with self.subTest(reason=reason):

@@ -8,10 +8,6 @@ from typing import Any
 _LOGGER = logging.getLogger(__name__)
 
 
-class InvalidFrameError(ValueError):
-    """Odebrano niepoprawny JSON lub tekst UTF-8."""
-
-
 class FrameTooLargeError(ValueError):
     """Odebrane dane przekroczyły limit rozmiaru."""
 
@@ -35,7 +31,7 @@ class FrameParser:
         return len(self._buffer)
 
     def feed(self, chunk: bytes) -> Iterator[dict[str, Any]]:
-        """Zwraca pełne ramki; błędna lub zbyt duża ramka przerywa odbiór."""
+        """Zwraca poprawne ramki i przerywa odbiór po przekroczeniu limitu."""
         for byte in chunk:
             if not self._buffer:
                 # Pomijamy separatory i dane przed początkiem obiektu.
@@ -66,8 +62,12 @@ class FrameParser:
                     try:
                         frame = json.loads(self._buffer.decode("utf-8"))
                     except (ValueError, RecursionError):
-                        _LOGGER.debug("%sFrame rejected: invalid JSON or UTF-8 (%d bytes).", self._log_context, len(self._buffer))
-                        # Nie umieszczamy zawartości ramki w komunikacie błędu.
-                        raise InvalidFrameError("Received invalid JSON frame") from None
-                    self._buffer.clear()
+                        _LOGGER.debug(
+                            "%sFrame rejected: invalid JSON or UTF-8 (%d bytes).",
+                            self._log_context,
+                            len(self._buffer),
+                        )
+                        continue
+                    finally:
+                        self._buffer.clear()
                     yield frame

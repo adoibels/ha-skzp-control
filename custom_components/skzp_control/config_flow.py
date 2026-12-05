@@ -91,7 +91,7 @@ from .entity_layout import (
     initialize_entity_selection,
 )
 from .entity_recommendations import recommended_disabled_entities
-from .frame_parser import FrameParser
+from .frame_parser import FrameParser, FrameTooLargeError
 from .frame_download import async_create_frame_download
 from .localization import translate
 from .profile_flow import ProfileFlowMixin
@@ -218,8 +218,27 @@ async def _async_get_device_info(
                 raise CannotReadDeviceError
 
             try:
-                frames = list(parser.feed(chunk))
-            except ValueError as err:
+                for frame in parser.feed(chunk):
+                    device_data.update(frame)
+                    dev_type = device_data.get("DevType")
+                    if (
+                        frame.get("FrameType") != "SkzpData"
+                        or not isinstance(dev_type, str)
+                        or not dev_type.strip()
+                    ):
+                        continue
+
+                    model = detect_device_model(dev_type)
+                    if model not in SUPPORTED_DEVICE_MODELS:
+                        _LOGGER.debug(
+                            "[SKZP Control] %s:%s — Detected unsupported controller model: %s.",
+                            host,
+                            port,
+                            dev_type,
+                        )
+                        raise UnsupportedDeviceError(dev_type, frame)
+                    return model, device_data
+            except FrameTooLargeError as err:
                 _LOGGER.debug(
                     "[SKZP Control] %s:%s — Invalid setup data: %s",
                     host,
@@ -227,30 +246,6 @@ async def _async_get_device_info(
                     format_communication_error(err),
                 )
                 raise CannotReadDeviceError from err
-
-            for frame in frames:
-                if not isinstance(frame, dict):
-                    continue
-
-                device_data.update(frame)
-                dev_type = device_data.get("DevType")
-                if (
-                    frame.get("FrameType") != "SkzpData"
-                    or not isinstance(dev_type, str)
-                    or not dev_type.strip()
-                ):
-                    continue
-
-                model = detect_device_model(dev_type)
-                if model not in SUPPORTED_DEVICE_MODELS:
-                    _LOGGER.debug(
-                        "[SKZP Control] %s:%s — Detected unsupported controller model: %s",
-                        host,
-                        port,
-                        dev_type,
-                    )
-                    raise UnsupportedDeviceError(dev_type, frame)
-                return model, device_data
 
         _LOGGER.debug(
             "[SKZP Control] %s:%s — Timed out waiting for complete setup data (%g s limit).",
