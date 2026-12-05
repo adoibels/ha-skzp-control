@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from homeassistant.components.select import SelectEntity
 from homeassistant.config_entries import ConfigEntry
@@ -18,7 +19,12 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from .pending_change import PendingChangeMixin
 from .localization import entity_translation
 from .const import DOMAIN
-from .device import DEFAULT_DEVICE_MODEL, build_device_info
+from .device import (
+    DEFAULT_DEVICE_MODEL,
+    SKZP05T_MODEL,
+    build_device_info,
+    get_technix_write_keys,
+)
 from .entity_layout import is_entity_enabled
 from .parameter_resolver import (
     is_parameter_definition_supported,
@@ -196,11 +202,17 @@ def _modes_for_value(
 
 
 def get_select_descriptions(
-    model: str,
+    model: str, device_data: Mapping[str, Any]
 ) -> list[ModeSelectDescription]:
     """Zwraca listy wyboru do sprawdzenia dla rozpoznanego modelu."""
     if model == DEFAULT_DEVICE_MODEL:
         return []
+    if model == SKZP05T_MODEL:
+        write_keys = get_technix_write_keys(device_data.get("DevType"))
+        return [
+            description for description in SELECT_DESCRIPTIONS
+            if resolve_parameter_write_key(device_data, description.data_key) in write_keys
+        ]
     return SELECT_DESCRIPTIONS
 
 
@@ -215,7 +227,7 @@ async def async_setup_entry(
 
     supported_descriptions = [
         description
-        for description in get_select_descriptions(client.model)
+        for description in get_select_descriptions(client.model, client.data)
         if is_parameter_definition_supported(
             client.data,
             description.data_key,

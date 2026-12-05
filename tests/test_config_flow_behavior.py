@@ -15,7 +15,7 @@ from unittest.mock import AsyncMock, Mock, patch
 import support
 from skzp_control import entity_layout, localization
 from skzp_control.frame_parser import FrameParser, FrameTooLargeError
-from skzp_control.device import detect_device_model, SUPPORTED_DEVICE_MODELS
+from skzp_control.device import detect_supported_device_model, SUPPORTED_DEVICE_MODELS
 from helpers import definition_modules, load_flow, load_function, translation_strings
 
 
@@ -265,8 +265,7 @@ class FlowTests(unittest.IsolatedAsyncioTestCase):
                 ("_V5.71_2026-10-04", "5.71"),
                 ("_V5.71", "5.71"),
                 ("_V5.05", "5.05"),
-                ("", None),
-                ("_Vunknown", None),
+                ("_5.71", "5.71"),
             ):
                 with self.subTest(language=language, suffix=suffix):
                     flow = self.create_flow(initialized=False)
@@ -281,22 +280,35 @@ class FlowTests(unittest.IsolatedAsyncioTestCase):
                     self.assertEqual(result["step_id"], "selection_method")
                     self.assertEqual(result["menu_options"], ["quick", "advanced"])
                     placeholders = result["description_placeholders"]
-                    firmware = ("  \n" + strings["common"]["firmware_version"].format(version=version)
-                                if version else "")
+                    firmware = "  \n" + strings["common"]["firmware_version"].format(version=version)
                     self.assertEqual(placeholders, {"model": "SKZP-05S", "firmware": firmware})
                     description = strings["config"]["step"]["selection_method"]["description"].format(**placeholders)
                     self.assertIn("SKZP-05S.", description)
                     self.assertNotIn("2026-10-04", description)
                     self.assertTrue(description.endswith("Wybierz sposób konfiguracji." if language == "pl"
                                                          else "Choose a setup method."))
-                    if version:
-                        load_translations.assert_awaited_once_with(flow.hass, language, "common", {"skzp_control"})
-                    else:
-                        load_translations.assert_not_awaited()
-                        self.assertEqual(description.count("\n"), 2)
+                    load_translations.assert_awaited_once_with(flow.hass, language, "common", {"skzp_control"})
                     read.assert_awaited_once_with("controller", 80)
                     self.assertEqual(flow._connection_data,
                                      {"host": "controller", "port": 80, "device_model": "SKZP-05S"})
+
+    async def test_technix_uses_display_name_and_offers_profiles(self):
+        flow = self.create_flow()
+        flow._device_model = "SKZP-05T"
+        flow._connection_data["device_model"] = "SKZP-05T"
+        selection = await flow.async_step_selection_method()
+        self.assertEqual(selection["description_placeholders"]["model"], "SKZP-05 Technix")
+        entry = await flow.async_step_finish()
+        self.assertEqual(entry["title"], "SKZP-05 Technix (controller)")
+        self.assertEqual(entry["data"]["device_model"], "SKZP-05T")
+
+        options = self.create_flow(options=True, initialized=False)
+        options._async_get_device_context = AsyncMock(return_value=(
+            "SKZP-05T", {"DevType": "BAZA_V7.05"},
+        ))
+        self.env["build_entity_choices"] = Mock(return_value=self.choices)
+        menu = await options.async_step_init()
+        self.assertEqual(menu["menu_options"], ["entities", "profiles", "settings", "finish"])
 
     async def test_options_direct_steps_load_state_once(self):
         for step in ("ch1", "settings", "select_all", "deselect_all"):
@@ -590,7 +602,8 @@ class SetupParserTests(unittest.IsolatedAsyncioTestCase):
             CONNECTION_TIMEOUT_SECONDS=1, DEVICE_DATA_TIMEOUT_SECONDS=1,
             _LOGGER=logging.getLogger('test'), format_communication_error=str,
             CannotConnectError=ConnectionError, CannotReadDeviceError=CannotRead,
-            UnsupportedDeviceError=ValueError, detect_device_model=detect_device_model,
+            UnsupportedDeviceError=ValueError,
+            detect_supported_device_model=detect_supported_device_model,
             SUPPORTED_DEVICE_MODELS=SUPPORTED_DEVICE_MODELS)
         fn = load_function('config_flow.py', '_async_get_device_info', env)
         reader = SimpleNamespace(read=AsyncMock(side_effect=chunks))
@@ -604,11 +617,27 @@ class SetupParserTests(unittest.IsolatedAsyncioTestCase):
                 writer.wait_closed.assert_awaited_once()
 
     async def test_fragments_unicode_nested_and_multiple(self):
-        raw = json.dumps({'FrameType':'SkzpData','DevType':'SKZP-05S', 'x':{'text':'żółć } {'}}, ensure_ascii=False).encode()
+        raw = json.dumps({'FrameType':'SkzpData','DevType':'SKZP-05S_V5.71', 'x':{'text':'żółć } {'}}, ensure_ascii=False).encode()
         model, data = await self.run_setup([b'{"Token":"test"}'] + [bytes([x]) for x in raw])
         self.assertEqual(model, 'SKZP-05S')
         self.assertEqual(data['x']['text'], 'żółć } {')
         self.assertEqual(data['Token'], 'test')
+
+    async def test_recognizes_technix_from_a_data_frame(self):
+        for dev_type in ("BAZA_V7.04E_TECHNIX", "BAZA_V7.05_TECHNIX"):
+            with self.subTest(dev_type=dev_type):
+                frame = {"FrameType": "SkzpData", "DevType": dev_type, "D203": "6000"}
+                model, data = await self.run_setup([json.dumps(frame).encode()])
+                self.assertEqual(model, "SKZP-05T")
+                self.assertEqual(data["D203"], "6000")
+
+    async def test_rejects_missing_or_incompatible_firmware(self):
+        for dev_type in ("SKZP-05S", "SKZP-05S_V6.08", "SKZP-04P", "BAZA", "BAZA_V6.08"):
+            with self.subTest(dev_type=dev_type):
+                raw = json.dumps({"FrameType": "SkzpData", "DevType": dev_type}).encode()
+                with self.assertRaises(ValueError) as error:
+                    await self.run_setup([raw])
+                self.assertEqual(error.exception.args[0], dev_type)
 
     async def test_detects_skzp02s_after_a_damaged_frame(self):
         # Krótka próbka z uszkodzonym kluczem i poprawną ramką jak w zgłoszeniu #1.

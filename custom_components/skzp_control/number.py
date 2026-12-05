@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import math
+from collections.abc import Mapping
 from decimal import Decimal
 from typing import TYPE_CHECKING, Any
 
@@ -31,8 +32,10 @@ from .const import (
 )
 from .device import (
     BUFFER_SETTING_KEYS,
+    SKZP05T_MODEL,
     SUPPORTED_DEVICE_MODELS,
     build_device_info,
+    get_technix_write_keys,
     supports_buffer_setting_writes,
     supports_fuel_caloric_write,
 )
@@ -486,15 +489,23 @@ _NUMBER_DEFINITIONS = {
             controller_key="BuAirMin",
         ),
         "paired_max": "air_max",
+        "model_overrides": {
+            SKZP05T_MODEL: {"selection_translation_key": "work_air_min"},
+        },
     },
-    "air_max": _number(
-        "mdi:fan-chevron-up",
-        "%",
-        10,
-        100,
-        1,
-        controller_key="BuAirMax",
-    ),
+    "air_max": {
+        **_number(
+            "mdi:fan-chevron-up",
+            "%",
+            10,
+            100,
+            1,
+            controller_key="BuAirMax",
+        ),
+        "model_overrides": {
+            SKZP05T_MODEL: {"selection_translation_key": "work_air_max"},
+        },
+    },
     "feed_air_boost": _number(
         "mdi:fan-plus",
         "%",
@@ -505,24 +516,34 @@ _NUMBER_DEFINITIONS = {
     ),
 
     # Interwał
-    "interval_feed_time": _number(
-        "mdi:timer-play-outline",
-        "s",
-        1,
-        60,
-        0.1,
-        divider=10,
-        controller_key="BuIntFeedTime",
-    ),
-    "interval_break_time": _number(
-        "mdi:timer-pause-outline",
-        "s",
-        1,
-        120,
-        0.1,
-        divider=10,
-        controller_key="BuIntBreakTime",
-    ),
+    "interval_feed_time": {
+        **_number(
+            "mdi:timer-play-outline",
+            "s",
+            1,
+            60,
+            0.1,
+            divider=10,
+            controller_key="BuIntFeedTime",
+        ),
+        "model_overrides": {
+            SKZP05T_MODEL: {"translation_key": "work_feed_time"},
+        },
+    },
+    "interval_break_time": {
+        **_number(
+            "mdi:timer-pause-outline",
+            "s",
+            1,
+            120,
+            0.1,
+            divider=10,
+            controller_key="BuIntBreakTime",
+        ),
+        "model_overrides": {
+            SKZP05T_MODEL: {"translation_key": "work_break_time"},
+        },
+    },
     "interval_air": _number(
         "mdi:fan",
         "%",
@@ -653,23 +674,30 @@ NUMBER_DESCRIPTIONS = _build_number_descriptions()
 
 def get_number_descriptions(
     model: str,
-    dev_type: Any,
+    device_data: Mapping[str, Any],
 ) -> dict[str, dict[str, Any]]:
-    """Zwraca parametry liczbowe odpowiednie dla modelu i firmware."""
+    """Zwraca parametry liczbowe odpowiednie dla modelu i danych sterownika."""
     if model not in SUPPORTED_DEVICE_MODELS:
         return {}
 
+    device_identity = device_data.get("DevType") or model
+    technix_write_keys = (
+        get_technix_write_keys(device_identity) if model == SKZP05T_MODEL else None
+    )
+    buffer_settings_writable = (
+        technix_write_keys is None and supports_buffer_setting_writes(device_identity)
+    )
     descriptions = {}
     for key, source in NUMBER_DESCRIPTIONS.items():
+        if technix_write_keys is not None:
+            if resolve_parameter_write_key(device_data, key) not in technix_write_keys:
+                continue
+        elif key in BUFFER_SETTING_KEYS and not buffer_settings_writable:
+            continue
         meta = dict(source)
         overrides = meta.pop("model_overrides", {})
         meta.update(overrides.get(model, {}))
         descriptions[key] = meta
-    device_identity = dev_type or model
-
-    if not supports_buffer_setting_writes(device_identity):
-        for key in BUFFER_SETTING_KEYS:
-            descriptions.pop(key, None)
 
     if supports_fuel_caloric_write(device_identity):
         descriptions.pop("BuFuelCorr", None)
@@ -714,10 +742,7 @@ async def async_setup_entry(
 ) -> None:
     """Tworzy encje liczbowe obsługiwane przez wykryty sterownik."""
     client = hass.data[DOMAIN][config_entry.entry_id]
-    descriptions = get_number_descriptions(
-        client.model,
-        client.data.get("DevType"),
-    )
+    descriptions = get_number_descriptions(client.model, client.data)
     supported_descriptions = {
         key: meta
         for key, meta in descriptions.items()
@@ -756,7 +781,9 @@ class SkzpNumber(PendingChangeMixin, RestoreNumber):
         self._meta = meta
         self._decimals = _decimals_for_step(meta["step"])
 
-        self._attr_translation_key, self._attr_translation_placeholders = entity_translation(meta["unique_suffix"])
+        self._attr_translation_key, self._attr_translation_placeholders = entity_translation(
+            meta.get("translation_key", meta["unique_suffix"])
+        )
         self._attr_unique_id = f"{config_entry.entry_id}_{meta['unique_suffix']}"
         self._attr_native_unit_of_measurement = meta.get("unit")
         self._attr_native_min_value = meta["min"]

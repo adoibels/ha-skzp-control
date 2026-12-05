@@ -15,7 +15,7 @@
       },
       "unsupported_device": {
         "title": "Unsupported controller",
-        "description": "Data received from controller: {dev_type}.\n\nThis model is not yet supported by SKZP Control. No device or entities will be created.\n\n[Download controller data (.json)]({download_url})\n\nThe file contains only the received data, with DevId, DevPin and Token redacted. The link is valid for 10 minutes or until this form is closed. Select Back to try reading the data again.",
+        "description": "Data received from controller: {dev_type}.\n\nSetup requires a supported controller model and a compatible firmware version.\n\n[Download controller data (.json)]({download_url})\n\nThe file contains only the received data, with DevId, DevPin and Token redacted. The link is valid for 10 minutes or until this form is closed. Select Back to try reading the data again.",
         "menu_options": {
           "retry_connection": "← Back"
         }
@@ -84,6 +84,7 @@
               "standby": "Standby",
               "air": "Air",
               "interval": "Interval",
+              "burner_work": "Burner operation",
               "feeder": "Feeder",
               "boiler_power": "Boiler power"
             }
@@ -291,6 +292,7 @@
               "standby": "Standby",
               "air": "Air",
               "interval": "Interval",
+              "burner_work": "Burner operation",
               "feeder": "Feeder",
               "boiler_power": "Boiler power"
             }
@@ -885,6 +887,9 @@
     "missing_command_credentials": {
       "message": "Required command data is missing: {fields}."
     },
+    "unsupported_controller_command": {
+      "message": "This command is unavailable for this controller model or firmware version."
+    },
     "command_send_failed": {
       "message": "Could not send the command to the SKZP controller: {error}."
     },
@@ -895,7 +900,7 @@
       "message": "No valid data received from controller {host}:{port} within {seconds} s. Another attempt will be made automatically."
     },
     "unsupported_model": {
-      "message": "Unsupported controller model: {model}."
+      "message": "Unsupported controller model or firmware version ({model})."
     },
     "command_send_timeout": {
       "message": "Timed out while sending the command to the controller."
@@ -974,6 +979,12 @@
       },
       "interval_break_time": {
         "name": "Interval Pause time"
+      },
+      "work_feed_time": {
+        "name": "Operation Feed time"
+      },
+      "work_break_time": {
+        "name": "Operation Pause time"
       },
       "interval_air": {
         "name": "Interval Air"
@@ -1304,6 +1315,8 @@
         "exhaust_temp_max": "Max. flue gas temp.",
         "feed_time": "Feed time",
         "break_time": "Pause time",
+        "work_air_min": "Air Min.",
+        "work_air_max": "Air Max.",
         "air": "Air",
         "standby_air_time": "Blow time",
         "standby_exit_time": "Standby exit",

@@ -10,7 +10,7 @@ from homeassistant.helpers.entity import EntityCategory
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from .const import DOMAIN
-from .device import build_device_info
+from .device import SKZP05T_MODEL, build_device_info
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -51,6 +51,8 @@ async def async_setup_entry(
 ) -> None:
     """Tworzy przyciski sterujące."""
     client = hass.data[DOMAIN][config_entry.entry_id]
+    if client.model == SKZP05T_MODEL:
+        return
     async_add_entities(
         SkzpCommandButton(client, config_entry.entry_id, description)
         for description in COMMAND_BUTTONS

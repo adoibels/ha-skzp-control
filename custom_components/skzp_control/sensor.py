@@ -20,9 +20,15 @@ from homeassistant.helpers.restore_state import RestoreEntity, RestoredExtraData
 from .const import DOMAIN
 from .device import (
     DEFAULT_DEVICE_MODEL,
+    SKZP05T_MODEL,
     build_device_info,
 )
-from .entity_layout import existing_buffer_sensor_keys, is_entity_enabled
+from .entity_layout import (
+    FIELD_FUEL,
+    entity_location,
+    existing_buffer_sensor_keys,
+    is_entity_enabled,
+)
 from .localization import entity_translation
 from .entity_support import EntitySupportContext, should_create_sensor
 from .parameter_resolver import (
@@ -180,7 +186,17 @@ def get_sensor_descriptions(
     """Zwraca sensory do sprawdzenia dla rozpoznanego modelu."""
     if model == DEFAULT_DEVICE_MODEL:
         return DIAGNOSTIC_SENSORS
-    return SENSOR_MAP
+    if model != SKZP05T_MODEL:
+        return SENSOR_MAP
+    return {
+        key: metadata
+        for key, metadata in SENSOR_MAP.items()
+        if key != "fuel_input_power"
+        and (
+            (location := entity_location("sensor", metadata["translation_key"])) is None
+            or location[2] != FIELD_FUEL
+        )
+    }
 
 
 def _raw_data_source_key(key: str) -> str:

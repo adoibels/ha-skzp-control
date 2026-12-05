@@ -91,6 +91,53 @@ class ProfileTests(ProfileFixture, unittest.IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(ValueError, "profile_model_mismatch"):
             profiles.prepare_profile(self.client, p)
 
+    async def test_technix_profiles_use_current_firmware_and_writable_keys(self):
+        older = "BAZA_V7.04E_TECHNIX"
+        newer = "BAZA_V7.05_TECHNIX"
+        self.client.model = "SKZP-05T"
+        self.client.data.update(
+            DevType=newer, D203="6000", D204="500",
+            BuMode="Auto", B026="2", BuFuelCaloric="49", CH1MixValueMin="10",
+        )
+        profile = profiles.parse_profile(json.dumps(self.profile({
+            "BoilerTempCmd": "6500", "CH1ReturnProtAct": "On",
+            "D200": "1", "D203": "6200", "D204": "600",
+            "BuMode": "Interwal", "B026": "3", "BuFuelCaloric": "50",
+            "CH1MixValueMin": "15",
+        })))
+        base = {"BoilerTempCmd": "6000", "C030": "3000", "C031": "0"}
+        base_import = {"BoilerTempCmd": "6500", "C031": "1"}
+        buffer = {"D200": "0", "D203": "6000", "D204": "500"}
+        buffer_import = {"D200": "1", "D203": "6200", "D204": "600"}
+        excluded = {"BuMode", "B026", "BuFuelCaloric", "CH1MixValueMin"}
+
+        for identity in (newer, older):
+            with self.subTest(identity=identity):
+                self.client.data["DevType"] = identity
+                params, skipped = profiles.export_parameters(self.client)
+                self.assertEqual(params, {**base, **buffer} if identity == newer else base)
+                self.assertFalse(skipped)
+                _, valid, skipped = profiles.prepare_profile(self.client, profile)
+                if identity == newer:
+                    self.assertEqual(valid, {**base_import, **buffer_import})
+                    self.assertEqual(set(skipped), excluded)
+                else:
+                    self.assertEqual(valid, base_import)
+                    self.assertEqual(set(skipped), excluded | buffer.keys())
+
+        async def confirm(command, **kwargs):
+            self.client.data["C031"] = "1"
+            self.client.hass.bus.fire()
+
+        self.client.send_command = AsyncMock(side_effect=confirm)
+        result = await profiles.apply_profile(self.client, {}, profile, {"D200": "1"})
+        self.assertEqual(result["error"], "profile_changed")
+        self.client.send_command.assert_not_awaited()
+        result = await profiles.apply_profile(self.client, {}, profile, {"C031": "1"})
+        self.assertEqual(result["saved"], ["C031"])
+        self.assertEqual(result["error"], "")
+        self.client.send_command.assert_awaited_once_with({"CH1ReturnProtAct": "On"}, profile=True)
+
     def test_pair_order_and_partial_selection(self):
         from skzp_control.number import MIN_MAX_PAIRS, NUMBER_DESCRIPTIONS
 

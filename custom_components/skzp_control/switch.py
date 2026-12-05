@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
@@ -18,7 +19,14 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from .pending_change import PendingChangeMixin
 from .localization import entity_translation
 from .const import DOMAIN
-from .device import DEFAULT_DEVICE_MODEL, build_device_info, supports_buffer_setting_writes
+from .device import (
+    BUFFER_ENABLE_KEY,
+    DEFAULT_DEVICE_MODEL,
+    SKZP05T_MODEL,
+    build_device_info,
+    get_technix_write_keys,
+    supports_buffer_setting_writes,
+)
 from .entity_layout import is_entity_enabled
 from .parameter_resolver import (
     get_parameter_value,
@@ -87,7 +95,7 @@ SWITCH_DESCRIPTIONS = (
     # Bufor
     ToggleSwitchDescription(
         "buffer",
-        "D200",
+        BUFFER_ENABLE_KEY,
         "mdi:storage-tank-outline",
         "1",
         "0",
@@ -101,15 +109,24 @@ SWITCH_KEYS = frozenset(
 
 def get_switch_descriptions(
     model: str,
-    dev_type: Any = None,
+    device_data: Mapping[str, Any],
 ) -> tuple[ToggleSwitchDescription, ...]:
     """Zwraca przełączniki do sprawdzenia dla rozpoznanego modelu."""
     if model == DEFAULT_DEVICE_MODEL:
         return ()
+
+    device_identity = device_data.get("DevType") or model
+    if model == SKZP05T_MODEL:
+        write_keys = get_technix_write_keys(device_identity)
+        return tuple(
+            description for description in SWITCH_DESCRIPTIONS
+            if resolve_parameter_write_key(device_data, description.data_key) in write_keys
+        )
+
+    buffer_writable = supports_buffer_setting_writes(device_identity)
     return tuple(
         description for description in SWITCH_DESCRIPTIONS
-        if description.unique_suffix != "buffer"
-        or supports_buffer_setting_writes(dev_type or model)
+        if description.data_key != BUFFER_ENABLE_KEY or buffer_writable
     )
 
 
@@ -121,36 +138,32 @@ async def async_setup_entry(
     """Tworzy przełączniki obsługiwane przez wykryty sterownik."""
     client = hass.data[DOMAIN][config_entry.entry_id]
     entry_id = config_entry.entry_id
+    model = client.model
 
     supported_descriptions = [
         description
-        for description in get_switch_descriptions(client.model, client.data.get("DevType"))
+        for description in get_switch_descriptions(model, client.data)
         if is_parameter_definition_supported(
             client.data,
             description.data_key,
             SWITCH_KEYS,
         )
     ]
-    # Główne sterowanie nie jest częścią formularza wyboru encji.
     entities = [
-        SkzpDevicePowerSwitch(client, entry_id),
-        *[
-            SkzpToggleSwitch(client, entry_id, description)
-            for description in supported_descriptions
-            if is_entity_enabled(
-                config_entry,
-                "switch",
-                description.data_key,
-            )
-        ],
+        SkzpToggleSwitch(client, entry_id, description)
+        for description in supported_descriptions
+        if is_entity_enabled(config_entry, "switch", description.data_key)
     ]
+    # Główne sterowanie nie jest częścią formularza wyboru encji.
+    if model != SKZP05T_MODEL:
+        entities.insert(0, SkzpDevicePowerSwitch(client, entry_id))
 
     async_add_entities(entities)
     _LOGGER.debug(
         "[SKZP Control] %s:%s — Added %d switches for model %s.",
         client.host, client.port,
         len(entities),
-        client.model,
+        model,
     )
 class SkzpSwitchBase(PendingChangeMixin, SwitchEntity):
     """Wspólna obsługa przełączników."""

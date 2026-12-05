@@ -76,7 +76,7 @@ def load_definitions():
             target = node.targets[0] if isinstance(node, ast.Assign) else node.target
             if isinstance(target, ast.Name) and target.id in constants:
                 nodes.append(node)
-    env = {"Any": object}
+    env = {"Any": object, "SKZP05T_MODEL": device.SKZP05T_MODEL}
     exec(compile(ast.Module(body=nodes, type_ignores=[]), "number.py", "exec"), env)
     return env["NUMBER_DESCRIPTIONS"]
 
@@ -285,7 +285,7 @@ def load_profile_flow():
     env = {key: value for key, value in vars(profiles).items() if not key.startswith("_")}
     env.update(__name__=__name__, __package__="skzp_control", DOMAIN="skzp_control", Store=MemoryStore,
                translate=translated, PAGE_ORDER=entity_layout.PAGE_ORDER,
-               BUFFER_SETTING_KEYS=device.BUFFER_SETTING_KEYS, PAGE_DHW_BUFFER=entity_layout.PAGE_DHW_BUFFER,
+               BUFFER_CONTROL_KEYS=device.BUFFER_CONTROL_KEYS, PAGE_DHW_BUFFER=entity_layout.PAGE_DHW_BUFFER,
                entity_location=entity_layout.entity_location,
                section=lambda schema, options: SimpleNamespace(schema=schema.schema, options=options),
                callback=lambda f: f, get_parameter_value=get_parameter_value,

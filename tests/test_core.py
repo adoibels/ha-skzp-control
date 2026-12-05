@@ -12,7 +12,7 @@ from skzp_control.client.exceptions import ConnectionClosedError, NotConnectedEr
 from skzp_control.coordinator import SkzpCoordinator, format_communication_error
 from skzp_control.frame_parser import FrameTooLargeError
 
-from helpers import Writer, attach, make_client
+from helpers import Writer, attach, definition_modules, make_client
 
 
 class ProtocolTests(unittest.TestCase):
@@ -202,6 +202,46 @@ class TransportTests(unittest.IsolatedAsyncioTestCase):
         c=make_client(Writer(),True); c.data.pop('Token')
         with self.assertRaises(support.HAError) as cm: await c.send_command({'x':1})
         self.assertEqual(cm.exception.key,'missing_command_credentials')
+    @patch.dict("sys.modules", definition_modules())
+    async def test_technix_sends_only_supported_settings(self):
+        writer = Writer()
+        client = make_client(writer, True)
+        for identity, payload, profile in (
+            ("BAZA_V7.04_TECHNIX", {"D203": "6500"}, False),
+            ("BAZA_V7.100_TECHNIX", {"D203": "6500"}, False),
+            ("BAZA_V7.05_TECHNIX", {"BoilerTempCmd": "6500", "BuMode": "Auto"}, False),
+            ("BAZA_V7.04E_TECHNIX", {"B026": "1"}, False),
+            ("BAZA_V7.05_TECHNIX", {"C031": "1"}, False),
+            ("BAZA_V7.05_TECHNIX", {"CH1Mode": "Active"}, False),
+            ("BAZA_V7.05_TECHNIX", {"CH1MixValueMin": "30"}, False),
+            ("BAZA_V7.05_TECHNIX", {"D203": "6500", "BuFuelCaloric": "50"}, True),
+            ("BAZA_V7.05_TECHNIX", {"CommandToDo": "Cmd_DeviceOff"}, False),
+        ):
+            with self.subTest(identity=identity, payload=payload):
+                client.data["DevType"] = identity
+                with self.assertRaises(support.HAError) as error:
+                    await client.send_command(payload, profile=profile)
+                self.assertEqual(error.exception.key, "unsupported_controller_command")
+        self.assertEqual(writer.frames, [])
+
+        client.data["DevType"] = "BAZA_V7.04E_TECHNIX"
+        await client.set_parameter("C030", "4500")
+        await client.send_command({"CH1ReturnProtAct": "On"})
+        await client.send_command({"BoilerTempCmd": "6500", "K006": "2", "BuModulMin": "25"})
+
+        client.data["DevType"] = "BAZA_V7.05_TECHNIX"
+        await client.send_command({"D200": "1", "D203": "6500", "D204": "700"})
+        self.assertEqual(
+            [json.loads(frame) for frame in writer.frames],
+            [{"DevId": 1, "DevPin": 2, "Token": "secret", **settings} for settings in (
+                {"CH1ReturnTempCmd": "4500"},
+                {"CH1ReturnProtAct": "On"},
+                {"BoilerTempCmd": "6500", "K006": "2", "BuModulMin": "25"},
+                {"D200": "1", "D203": "6500", "D204": "700"},
+            )],
+        )
+        await client.disconnect()
+
     async def test_reconnect_resets_parser_and_credentials(self):
         for failure in (b'', b'x' * 65536):
             w=Writer(); c=make_client(w,True); c.reconnect_delay=.001

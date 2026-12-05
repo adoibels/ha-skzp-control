@@ -6,7 +6,7 @@ from homeassistant.const import CONF_HOST, CONF_PORT
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ConfigEntryError, ConfigEntryNotReady
 from .const import CONF_KNOWN_ENTITIES, DOMAIN
-from .device import SUPPORTED_DEVICE_MODELS, detect_device_model
+from .device import SUPPORTED_DEVICE_MODELS, detect_supported_device_model
 from .coordinator import SkzpCoordinator
 
 _LOGGER = logging.getLogger(__name__)
@@ -46,7 +46,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             },
         )
 
-    if detect_device_model(dev_type) not in SUPPORTED_DEVICE_MODELS:
+    if detect_supported_device_model(dev_type) not in SUPPORTED_DEVICE_MODELS:
         await skzp_client.stop()
         raise ConfigEntryError(
             translation_domain=DOMAIN,

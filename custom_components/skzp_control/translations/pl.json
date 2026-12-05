@@ -15,7 +15,7 @@
       },
       "unsupported_device": {
         "title": "Nieobsługiwany sterownik",
-        "description": "Odebrano dane ze sterownika: {dev_type}.\n\nTen model nie jest jeszcze obsługiwany przez SKZP Control. Nie zostaną utworzone urządzenie ani encje.\n\n[Pobierz dane sterownika (.json)]({download_url})\n\nPlik zawiera wyłącznie odebrane dane z ukrytymi polami DevId, DevPin i Token. Odnośnik jest ważny przez 10 minut lub do zamknięcia tego formularza. Aby ponowić odczyt, wybierz Wróć.",
+        "description": "Odebrano dane ze sterownika: {dev_type}.\n\nDo konfiguracji potrzebny jest obsługiwany model i zgodna wersja oprogramowania.\n\n[Pobierz dane sterownika (.json)]({download_url})\n\nPlik zawiera wyłącznie odebrane dane z ukrytymi polami DevId, DevPin i Token. Odnośnik jest ważny przez 10 minut lub do zamknięcia tego formularza. Aby ponowić odczyt, wybierz Wróć.",
         "menu_options": {
           "retry_connection": "← Wróć"
         }
@@ -84,6 +84,7 @@
               "standby": "Czuwanie",
               "air": "Powietrze",
               "interval": "Interwał",
+              "burner_work": "Praca",
               "feeder": "Podajnik",
               "boiler_power": "Moc kotła"
             }
@@ -291,6 +292,7 @@
               "standby": "Czuwanie",
               "air": "Powietrze",
               "interval": "Interwał",
+              "burner_work": "Praca",
               "feeder": "Podajnik",
               "boiler_power": "Moc kotła"
             }
@@ -596,6 +598,9 @@
     "missing_command_credentials": {
       "message": "Brakuje danych wymaganych do wysłania polecenia: {fields}."
     },
+    "unsupported_controller_command": {
+      "message": "To polecenie jest niedostępne dla tego modelu lub wersji oprogramowania sterownika."
+    },
     "command_send_failed": {
       "message": "Nie udało się wysłać polecenia do sterownika SKZP: {error}."
     },
@@ -606,7 +611,7 @@
       "message": "Nie odebrano prawidłowych danych ze sterownika {host}:{port} w ciągu {seconds} s. Próba zostanie ponowiona automatycznie."
     },
     "unsupported_model": {
-      "message": "Nieobsługiwany model sterownika: {model}."
+      "message": "Nieobsługiwany model lub wersja oprogramowania sterownika ({model})."
     },
     "command_send_timeout": {
       "message": "Przekroczono czas oczekiwania podczas wysyłania polecenia do sterownika."
@@ -685,6 +690,12 @@
       },
       "interval_break_time": {
         "name": "Interwał Przerwa"
+      },
+      "work_feed_time": {
+        "name": "Praca Podawanie"
+      },
+      "work_break_time": {
+        "name": "Praca Przerwa"
       },
       "interval_air": {
         "name": "Interwał Powietrze"
@@ -1015,6 +1026,8 @@
         "exhaust_temp_max": "Temp. spalin maks.",
         "feed_time": "Podawanie",
         "break_time": "Przerwa",
+        "work_air_min": "Powietrze min.",
+        "work_air_max": "Powietrze maks.",
         "air": "Powietrze",
         "standby_air_time": "Czas nadmuchu",
         "standby_exit_time": "Wyjście z czuwania",
