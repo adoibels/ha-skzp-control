@@ -22,13 +22,15 @@ from .parameter_resolver import (
     get_parameter_value, is_parameter_definition_supported, parameter_candidates,
     resolve_parameter_key, resolve_parameter_write_key, resolve_parameter_write_value,
 )
+from .schedule_write import ScheduleWriteError, async_write_schedule_fields
+from .schedules import (
+    PROGRAM_COUNT, SCHEDULE_CIRCUITS, SCHEDULE_KEYS, ScheduleFields, expand_schedule_params,
+    get_schedule_fields, parse_schedule_value, program_summary, schedule_field,
+    schedule_profile_fields, schedule_profile_value,
+)
 
 MAX_PROFILE_BYTES = 65536
-MAX_PROFILES = 20
-SCHEDULE_KEYS = frozenset({
-    "C042", "C043", "C142", "C143", "C242", "C243",
-    "DHWHours", "DHWDays", "DHWCDays", "DHWCHours", "CH2Days", "CH2Hours",
-})
+MAX_PROFILES = 50
 _LOGGER = logging.getLogger(__name__)
 
 
@@ -40,7 +42,9 @@ class Setting:
     suffix: str
     meta: dict[str, Any]
 
-    def decode(self, raw: Any) -> Decimal | str:
+    def decode(self, raw: Any) -> Decimal | str | ScheduleFields:
+        if self.platform == "schedule":
+            return parse_schedule_value(self.meta["key"], raw)
         if isinstance(raw, bool) or not isinstance(raw, (str, int, float)):
             raise ValueError("invalid_value")
         if self.platform == "number":
@@ -55,9 +59,14 @@ class Setting:
         for option, wire in self.meta["modes"].items():
             if text.casefold() == wire.casefold():
                 return option
+        # Inny model zapisuje ten sam tryb tekstem albo liczbą (np. CH1Mode „Active” i C012 „1”).
+        for modes in self.meta.get("alias_modes", ()):
+            for option, wire in modes.items():
+                if text.casefold() == wire.casefold() and option in self.meta["modes"]:
+                    return option
         raise ValueError("invalid_value")
 
-    def validate(self, raw: Any) -> Decimal | str:
+    def validate(self, raw: Any) -> Decimal | str | ScheduleFields:
         value = self.decode(raw)
         if self.platform == "number":
             low, high = (Decimal(str(self.meta[k])) for k in ("min", "max"))
@@ -74,7 +83,9 @@ class Setting:
                     raise ValueError("invalid_value")
         return value
 
-    def encode(self, value: Decimal | str) -> str:
+    def encode(self, value: Decimal | str | ScheduleFields) -> str:
+        if self.platform == "schedule":
+            return value.profile_value
         if self.platform != "number":
             return self.meta["modes"][value]
         raw = value * Decimal(str(self.meta.get("divider", 1)))
@@ -85,6 +96,11 @@ class Setting:
             value = self.decode(raw)
         except ValueError:
             return "?"
+        if self.platform == "schedule":
+            return "; ".join(
+                f"{label}: {summary}"
+                for label, summary in self.programs(client, raw, language=language)
+            )
         if self.platform == "number":
             unit = self.meta.get("unit") or ""
             return f"{format(value.normalize(), 'f')} {unit}".strip()
@@ -92,7 +108,24 @@ class Setting:
             return client.translate(f"common.profile_{value}", language=language)
         return client.translate(f"entity.select.{self.suffix}.state.{value}", language=language)
 
+    def programs(self, client, raw: Any, *, language=None, capitalize=True) -> list[tuple[str, str]]:
+        """Nazwy i opisy programów P1–P4 zapisanych w wartości nastawy."""
+        fields = self.decode(raw)
+
+        def text(name, **placeholders):
+            return client.translate(f"common.{name}", language=language, **placeholders)
+
+        return [(text("schedule_program", number=index + 1),
+                 program_summary(fields.program(index), text, capitalize=capitalize))
+                for index in range(PROGRAM_COUNT)]
+
+    def circuit_name(self, client, *, language=None) -> str:
+        return client.translate(f"common.schedule_circuit_{self.meta['circuit']}", language=language)
+
     def name(self, client, *, language=None) -> str:
+        if self.platform == "schedule":
+            return client.translate("common.profile_schedule_name", language=language,
+                                    circuit=self.circuit_name(client, language=language))
         translation_key = self.meta.get("translation_key", self.suffix)
         return client.translate(f"entity.{self.platform}.{translation_key}.name", language=language)
 
@@ -100,7 +133,7 @@ class Setting:
 def setting_catalog(client) -> dict[str, Setting]:
     """Korzysta z tych samych definicji i ograniczeń firmware co encje."""
     from .number import get_number_descriptions
-    from .select import get_select_descriptions, SELECT_KEYS, _modes_for_value
+    from .select import get_select_descriptions, SELECT_KEYS, _modes_for_value, _MODES_BY_KEY
     from .switch import get_switch_descriptions, SWITCH_KEYS
 
     data = client.data
@@ -116,13 +149,65 @@ def setting_catalog(client) -> dict[str, Setting]:
         if is_parameter_definition_supported(data, key, SELECT_KEYS):
             modes = _modes_for_value(key, resolve_parameter_key(data, key),
                                      get_parameter_value(data, key), desc.modes)
-            result[key] = Setting("select", desc.unique_suffix, {"modes": modes})
+            alias_modes = tuple(_MODES_BY_KEY[item] for item in parameter_candidates(key)
+                                if item in _MODES_BY_KEY and _MODES_BY_KEY[item] is not modes)
+            result[key] = Setting("select", desc.unique_suffix, {"modes": modes, "alias_modes": alias_modes})
     for desc in get_switch_descriptions(client.model, data):
         key = desc.data_key
         if is_parameter_definition_supported(data, key, SWITCH_KEYS):
             result[key] = Setting("switch", desc.unique_suffix,
                                   {"modes": {"on": desc.on_value, "off": desc.off_value}})
+    for circuit in SCHEDULE_CIRCUITS:
+        if fields := get_schedule_fields(data, circuit):
+            result[fields.profile_key] = Setting(
+                "schedule", f"schedule_{circuit}", {"circuit": circuit, "key": fields.profile_key})
     return result
+
+
+def known_settings(client, keys) -> dict[str, Setting]:
+    """Szuka definicji nastaw w innych modelach, aby pominięte parametry miały nazwy.
+
+    Najpierw sprawdza model podłączonego sterownika, potem pozostałe obsługiwane modele.
+    """
+    from types import SimpleNamespace
+
+    result = {}
+    remaining = set(keys)
+    models = [client.model, *(model for model in SUPPORTED_DEVICE_MODELS if model != client.model)]
+    for model in models:
+        if not remaining:
+            break
+        if model not in SUPPORTED_DEVICE_MODELS:
+            continue
+        probe = SimpleNamespace(model=model, data={**dict.fromkeys(remaining, "0"), "DevType": model})
+        try:
+            catalog = setting_catalog(probe)
+        except (KeyError, TypeError, ValueError):
+            continue
+        for key in list(remaining):
+            setting = next((catalog[item] for item in parameter_candidates(key) if item in catalog), None)
+            if setting is not None and setting.platform != "schedule":
+                result[key] = setting
+                remaining.discard(key)
+    return result
+
+
+def profile_value(data, key: str) -> Any:
+    """Odczytuje nastawę z ramki lub profilu, łącząc pola programu czasowego."""
+    field = schedule_field(key)
+    if field is None or field[1] != "pair":
+        return get_parameter_value(data, key)
+    if key in data:
+        return data[key]
+    days_key, hours_key = schedule_profile_fields(key)
+    days, hours = data.get(days_key), data.get(hours_key)
+    if not isinstance(days, str) or not isinstance(hours, str):
+        return None
+    return schedule_profile_value(days, hours)
+
+
+def is_schedule_setting(setting: Setting) -> bool:
+    return setting.platform == "schedule"
 
 
 def parse_profile(payload: str) -> dict:
@@ -200,27 +285,41 @@ def export_parameters(client) -> tuple[dict, dict]:
     """Eksportuje wyłącznie odczytane i poprawne nastawy z białej listy."""
     params, skipped = {}, {}
     for key, setting in setting_catalog(client).items():
-        raw = get_parameter_value(client.data, key)
+        raw = profile_value(client.data, key)
         try:
             params[key] = setting.encode(setting.validate(raw))
         except ValueError as err:
             skipped[key] = str(err)
-    return params, skipped
+    # Programy zapisujemy w polach sterownika, tak jak eksport Timel.
+    return expand_schedule_params(params), skipped
 
 
-def prepare_profile(client, profile: dict) -> tuple[dict, dict, dict]:
-    """Zwraca katalog, poprawne nastawy i powody pominięcia pozostałych."""
-    if detect_device_model(profile["_meta"]["devType"]) != client.model:
+def is_other_model(client, profile: dict) -> bool:
+    """Sprawdza, czy profil pochodzi z innego modelu niż podłączony sterownik."""
+    return detect_device_model(profile["_meta"]["devType"]) != client.model
+
+
+def prepare_profile(client, profile: dict, *, other_model: bool = False) -> tuple[dict, dict, dict]:
+    """Zwraca katalog, poprawne nastawy i powody pominięcia pozostałych.
+
+    Profil z innego modelu jest odrzucany, chyba że other_model zezwala na jego
+    użycie. Nastawy są wtedy dopasowane do katalogu podłączonego sterownika.
+    """
+    if not other_model and is_other_model(client, profile):
         raise ValueError("profile_model_mismatch")
     catalog = setting_catalog(client)
     from .sensors_map import SENSOR_MAP
     from .select import ROOM_MODES_NUMERIC, ROOM_MODES_TEXT
     params, skipped, seen = {}, {}, set()
+    schedules: dict[str, dict[str, list[tuple[str, Any]]]] = {}
     for source, raw in profile["params"].items():
+        if (field := schedule_field(source)) is not None:
+            circuit, part = field
+            schedules.setdefault(circuit, {}).setdefault(part, []).append((source, raw))
+            continue
         key = next((candidate for candidate in parameter_candidates(source) if candidate in catalog), None)
         if key is None:
-            skipped[source] = ("schedule" if source in SCHEDULE_KEYS else
-                               "read_only" if source in SENSOR_MAP else "unsupported")
+            skipped[source] = "read_only" if source in SENSOR_MAP else "unsupported"
             continue
         if key in seen:
             params.pop(key, None)
@@ -246,7 +345,35 @@ def prepare_profile(client, profile: dict) -> tuple[dict, dict, dict]:
             params[key] = catalog[key].encode(catalog[key].validate(raw))
         except ValueError as err:
             skipped[source] = str(err)
+    for circuit, parts in schedules.items():
+        _prepare_schedule(catalog, circuit, parts, params, skipped)
     return catalog, params, skipped
+
+
+def _prepare_schedule(catalog, circuit, parts, params, skipped) -> None:
+    """Łączy dni i godziny jednego programu czasowego w nastawę profilu."""
+    sources = [source for entries in parts.values() for source, _ in entries]
+    key = next((key for key, setting in catalog.items()
+                if setting.platform == "schedule" and setting.meta["circuit"] == circuit), None)
+    if key is None:
+        skipped.update(dict.fromkeys(sources, "schedule"))
+        return
+    pairs = parts.get("pair", [])
+    days, hours = parts.get("days", []), parts.get("hours", [])
+    if len(pairs) + max(len(days), len(hours)) > 1:
+        skipped.update(dict.fromkeys(sources, "duplicate"))
+        return
+    if pairs:
+        raw = pairs[0][1]
+    elif days and hours:
+        raw = schedule_profile_value(days[0][1], hours[0][1])
+    else:
+        skipped.update(dict.fromkeys(sources, "schedule_incomplete"))
+        return
+    try:
+        params[key] = catalog[key].encode(catalog[key].validate(raw))
+    except ValueError:
+        skipped.update(dict.fromkeys(sources, "invalid_value"))
 
 
 def profile_boiler_limit(catalog, options, selected) -> tuple[str, int] | None:
@@ -272,7 +399,7 @@ def changed_parameters(catalog, params, baseline) -> dict:
     result = {}
     for key, raw in params.items():
         try:
-            equal = catalog[key].decode(get_parameter_value(baseline, key)) == catalog[key].decode(raw)
+            equal = catalog[key].decode(profile_value(baseline, key)) == catalog[key].decode(raw)
         except ValueError:
             equal = False
         if not equal:
@@ -292,6 +419,8 @@ def order_changes(client, catalog, params) -> list[str]:
             values[key] = setting.decode(get_parameter_value(client.data, key))
         except ValueError:
             pass
+    schedules = [key for key in params if catalog[key].platform == "schedule"]
+    params = {key: raw for key, raw in params.items() if key not in schedules}
     target = {**values, **{k: catalog[k].decode(v) for k, v in params.items()}}
     pairs = [(low, high) for low, high in MIN_MAX_PAIRS
              if low in catalog and high in catalog and (low in params or high in params)]
@@ -312,11 +441,18 @@ def order_changes(client, catalog, params) -> list[str]:
             break
         else:
             raise ValueError("profile_invalid_pair")
-    return ordered
+    # Programy czasowe wysyłamy po nastawach, w kolejności menu programów.
+    return ordered + sorted(schedules, key=lambda key: SCHEDULE_CIRCUITS.index(catalog[key].meta["circuit"]))
+
+
+def _log_profile_not_confirmed(client, name: str, value: str) -> None:
+    _LOGGER.warning("[SKZP Control] %s:%s — Profile change not confirmed: %s = %s.",
+                    client.host, client.port, name, value)
 
 
 async def apply_profile(client, options, profile: dict, selected: dict,
-                        *, boiler_limit_override: tuple[str, int] | None = None) -> dict:
+                        *, boiler_limit_override: tuple[str, int] | None = None,
+                        other_model: bool = False) -> dict:
     """Wysyła pojedynczo, zatrzymując import po pierwszym niepotwierdzonym zapisie."""
     result = {"saved": [], "failed": [], "remaining": list(selected), "error": ""}
     if (getattr(client, "profile_import_active", False)
@@ -335,7 +471,7 @@ async def apply_profile(client, options, profile: dict, selected: dict,
     try:
         if not client.available:
             raise ValueError("profile_offline")
-        catalog, valid, _ = prepare_profile(client, profile)
+        catalog, valid, _ = prepare_profile(client, profile, other_model=other_model)
         if any(valid.get(key) != raw for key, raw in selected.items()):
             raise ValueError("profile_changed")
         validate_profile_limit(catalog, options, selected, boiler_limit_override)
@@ -349,6 +485,21 @@ async def apply_profile(client, options, profile: dict, selected: dict,
             setting, raw = catalog[key], selected[key]
             log_name = setting.name(client, language="en")
             log_value = setting.display(client, raw, language="en")
+            if setting.platform == "schedule":
+                in_flight = key
+                confirmed = await _apply_schedule(client, setting, key, raw, identity)
+                if not confirmed:
+                    _log_profile_not_confirmed(client, log_name, log_value)
+                    result["failed"].append(key)
+                    result["remaining"].remove(key)
+                    result["error"] = "profile_not_confirmed"
+                    break
+                result["saved"].append(key)
+                result["remaining"].remove(key)
+                in_flight = None
+                _LOGGER.debug("[SKZP Control] %s:%s — Profile change confirmed: %s = %s.",
+                              client.host, client.port, log_name, log_value)
+                continue
             event = asyncio.Event()
             sent = False
 
@@ -392,6 +543,7 @@ async def apply_profile(client, options, profile: dict, selected: dict,
             finally:
                 remove()
             if not confirmed:
+                _log_profile_not_confirmed(client, log_name, log_value)
                 result["failed"].append(key)
                 result["remaining"].remove(key)
                 result["error"] = "profile_not_confirmed"
@@ -429,3 +581,25 @@ async def apply_profile(client, options, profile: dict, selected: dict,
                       len(result["failed"]) + pending_confirmation,
                       len(result["remaining"]) - pending_confirmation)
     return result
+
+
+_SCHEDULE_ERRORS = {
+    "schedule_unavailable": "profile_offline",
+    "schedule_conflict": "profile_changed",
+    "schedule_busy": "profile_busy",
+}
+
+
+async def _apply_schedule(client, setting, key, raw, identity) -> bool:
+    """Zapisuje cały program czasowy; zwraca False, gdy sterownik go nie potwierdził."""
+    current = get_schedule_fields(client.data, setting.meta["circuit"])
+    if current is None or current.profile_key != key or client.data.get("DevType") != identity:
+        raise ValueError("profile_offline")
+    try:
+        await async_write_schedule_fields(
+            client, setting.meta["circuit"], current, setting.decode(raw), profile=True)
+    except ScheduleWriteError as err:
+        if str(err) in _SCHEDULE_ERRORS:
+            raise ValueError(_SCHEDULE_ERRORS[str(err)]) from None
+        return False
+    return True

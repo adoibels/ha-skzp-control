@@ -3,7 +3,7 @@
     "step": {
       "user": {
         "title": "Konfiguracja SKZP Control",
-        "description": "Połącz się ze sterownikiem, aby rozpocząć konfigurację.",
+        "description": "Podaj adres IP i port TCP modułu LAN/Wi-Fi sterownika. Moduł musi działać w trybie serwera TCP – [instrukcja konfiguracji modułu]({guide_url}).",
         "data": {
           "host": "Adres IP",
           "port": "Port TCP"
@@ -15,14 +15,14 @@
       },
       "unsupported_device": {
         "title": "Nieobsługiwany sterownik",
-        "description": "Odebrano dane ze sterownika: {dev_type}.\n\nDo konfiguracji potrzebny jest obsługiwany model i zgodna wersja oprogramowania.\n\n[Pobierz dane sterownika (.json)]({download_url})\n\nPlik zawiera wyłącznie odebrane dane z ukrytymi polami DevId, DevPin i Token. Odnośnik jest ważny przez 10 minut lub do zamknięcia tego formularza. Aby ponowić odczyt, wybierz Wróć.",
+        "description": "Odebrano dane ze sterownika: {dev_type}.\n\n{alert_error}Do konfiguracji potrzebny jest obsługiwany model i zgodna wersja oprogramowania.{alert_end}\n\n[Pobierz dane sterownika (.json)]({download_url})\n\nPlik zawiera wyłącznie odebrane dane z ukrytymi polami DevId, DevPin i Token. Odnośnik jest ważny przez 10 minut lub do zamknięcia okna. Aby ponowić odczyt, wybierz „Wróć”.",
         "menu_options": {
           "retry_connection": "← Wróć"
         }
       },
       "selection_method": {
         "title": "Sposób konfiguracji",
-        "description": "Wykryto sterownik {model}.{firmware}\n\nWybierz sposób konfiguracji.",
+        "description": "{alert_success}Wykryto sterownik {controller}{firmware}{alert_end}\n\nWybierz sposób konfiguracji.",
         "menu_options": {
           "quick": "Szybka",
           "advanced": "Zaawansowana"
@@ -34,7 +34,7 @@
       },
       "init": {
         "title": "SKZP Control",
-        "description": "Dostosuj wybór encji i ustawienia integracji.",
+        "description": "Sterownik {controller}{firmware}",
         "menu_options": {
           "entities": "Wybór encji",
           "settings": "Ustawienia zaawansowane",
@@ -43,7 +43,7 @@
         "menu_option_descriptions": {
           "entities": "Wybierz odczyty, stany i parametry sterownika.",
           "settings": "Zmień ustawienia sterowania, komunikacji i powiadomień.",
-          "finish": "Zapisz wybór encji i ustawienia."
+          "finish": "Zapisz wybór encji i ustawienia zaawansowane."
         }
       },
       "entities": {
@@ -64,10 +64,11 @@
       },
       "boiler_burner": {
         "title": "Kocioł / Palnik",
-        "description": "Wybierz odczyty, stany i parametry kotła oraz palnika.",
+        "description": "Wybierz encje kotła i palnika.",
         "sections": {
           "sensors": {
             "name": "Sensory i stany",
+            "description": "Odczyty i stany sterownika, tylko do odczytu.",
             "data": {
               "boiler": "Kocioł / Palnik",
               "fuel": "Paliwo"
@@ -75,6 +76,7 @@
           },
           "configuration": {
             "name": "Konfiguracja",
+            "description": "Nastawy sterownika, które można zmieniać.",
             "data": {
               "boiler": "Kocioł",
               "burner": "Palnik",
@@ -93,10 +95,11 @@
       },
       "dhw_buffer": {
         "title": "CWU / Bufor",
-        "description": "Wybierz odczyty, stany i parametry CWU, cyrkulacji oraz bufora.",
+        "description": "Wybierz encje CWU, cyrkulacji i bufora.",
         "sections": {
           "sensors": {
             "name": "Sensory i stany",
+            "description": "Odczyty i stany sterownika, tylko do odczytu.",
             "data": {
               "buffer": "Bufor",
               "dhw": "CWU",
@@ -105,6 +108,7 @@
           },
           "configuration": {
             "name": "Konfiguracja",
+            "description": "Nastawy sterownika, które można zmieniać.",
             "data": {
               "buffer": "Bufor",
               "dhw": "CWU",
@@ -115,10 +119,11 @@
       },
       "dhw": {
         "title": "CWU",
-        "description": "Wybierz odczyty, stany i parametry CWU oraz cyrkulacji.",
+        "description": "Wybierz encje CWU i cyrkulacji.",
         "sections": {
           "sensors": {
             "name": "Sensory i stany",
+            "description": "Odczyty i stany sterownika, tylko do odczytu.",
             "data": {
               "dhw": "CWU",
               "dhwc": "Cyrkulacja CWU"
@@ -126,6 +131,7 @@
           },
           "configuration": {
             "name": "Konfiguracja",
+            "description": "Nastawy sterownika, które można zmieniać.",
             "data": {
               "dhw": "CWU",
               "dhwc": "Cyrkulacja CWU"
@@ -135,10 +141,11 @@
       },
       "circuit": {
         "title": "Obieg CO{number}",
-        "description": "Wybierz odczyty, stany i parametry obiegu CO{number}.",
+        "description": "Wybierz encje obiegu CO{number}.",
         "sections": {
           "sensors": {
             "name": "Sensory i stany",
+            "description": "Odczyty i stany sterownika, tylko do odczytu.",
             "data": {
               "circuit": "Obieg",
               "mixer": "Mieszacz",
@@ -147,6 +154,7 @@
           },
           "configuration": {
             "name": "Konfiguracja",
+            "description": "Nastawy sterownika, które można zmieniać.",
             "data": {
               "work_mode": "Obieg",
               "mixer": "Mieszacz",
@@ -160,33 +168,63 @@
       },
       "settings": {
         "title": "Ustawienia zaawansowane",
-        "description": "Dostosuj ustawienia sterowania, komunikacji i powiadomień.",
-        "data": {
-          "number_send_delay": "Opóźnienie debounce (sekundy)",
-          "boiler_temp_max": "Maksymalna temperatura zadana kotła",
-          "command_retry_count": "Liczba ponowień",
-          "command_retry_delay": "Opóźnienie ponowienia (sekundy)",
-          "command_confirm_timeout": "Czas oczekiwania na potwierdzenie (sekundy)",
-          "no_data_timeout": "Czas bez danych (sekundy)",
-          "reconnect_delay": "Opóźnienie ponownego połączenia (sekundy)",
-          "notify_connection_lost": "Powiadomienie o utracie połączenia",
-          "notify_connection_restored": "Powiadomienie o odzyskaniu połączenia"
-        },
-        "data_description": {
-          "number_send_delay": "Czas oczekiwania po ostatniej zmianie przed wysłaniem wartości liczbowej. Wyższa wartość ogranicza serię poleceń podczas przesuwania suwaka.",
-          "boiler_temp_max": "Górny limit temperatury zadanej wysyłanej z Home Assistant.",
-          "command_retry_count": "Ile razy ponownie wysłać polecenie, jeśli sterownik nie potwierdzi zmiany. Ustaw 0, aby wyłączyć ponawianie.",
-          "command_retry_delay": "Pauza między kolejnymi próbami wysłania polecenia.",
-          "command_confirm_timeout": "Jak długo czekać na potwierdzenie zmiany w danych ze sterownika.",
-          "no_data_timeout": "Po tym czasie encje staną się niedostępne, pojawi się opcjonalne powiadomienie i połączenie zostanie odświeżone.",
-          "reconnect_delay": "Pauza przed każdą kolejną próbą połączenia TCP.",
-          "notify_connection_lost": "Wyświetl jedno powiadomienie po przekroczeniu czasu bez danych.",
-          "notify_connection_restored": "Wyświetl powiadomienie po ponownym odebraniu prawidłowych danych."
+        "description": "Zmień ustawienia sterowania, połączenia i powiadomień.",
+        "sections": {
+          "control": {
+            "name": "Sterowanie",
+            "data": {
+              "boiler_temp_max": "Maksymalna temperatura zadana kotła",
+              "number_send_delay": "Opóźnienie wysyłania"
+            },
+            "data_description": {
+              "boiler_temp_max": "Górny limit temperatury zadanej wysyłanej z Home Assistant.",
+              "number_send_delay": "Czas oczekiwania po ostatniej zmianie przed wysłaniem wartości liczbowej. Dłuższe opóźnienie ogranicza serię poleceń podczas przesuwania suwaka."
+            }
+          },
+          "command_confirmation": {
+            "name": "Potwierdzanie poleceń",
+            "data": {
+              "command_confirm_timeout": "Czas oczekiwania na potwierdzenie",
+              "command_retry_count": "Liczba ponowień",
+              "command_retry_delay": "Opóźnienie ponowienia"
+            },
+            "data_description": {
+              "command_confirm_timeout": "Jak długo czekać na potwierdzenie zmiany w danych ze sterownika.",
+              "command_retry_count": "Ile razy ponownie wysłać polecenie, jeśli sterownik nie potwierdzi zmiany. Ustaw 0, aby wyłączyć ponawianie.",
+              "command_retry_delay": "Czas oczekiwania między kolejnymi próbami wysłania polecenia."
+            }
+          },
+          "connection": {
+            "name": "Połączenie",
+            "data": {
+              "no_data_timeout": "Czas bez danych",
+              "reconnect_delay": "Opóźnienie ponownego połączenia",
+              "panel_connection_indicator": "Kontrolka połączenia na panelu"
+            },
+            "data_description": {
+              "no_data_timeout": "Po tym czasie encje staną się niedostępne, pojawi się powiadomienie (jeśli jest włączone) i połączenie zostanie nawiązane ponownie.",
+              "reconnect_delay": "Czas oczekiwania przed każdą kolejną próbą połączenia TCP.",
+              "panel_connection_indicator": "Zielona kropka w lewym dolnym rogu panelu sterownika pokazuje połączenie z Home Assistant."
+            }
+          },
+          "notifications": {
+            "name": "Powiadomienia",
+            "data": {
+              "notify_connection_lost": "Powiadomienie o utracie połączenia",
+              "notify_connection_restored": "Powiadomienie o odzyskaniu połączenia",
+              "clock_issue": "Zgłoszenie o różnicy zegara"
+            },
+            "data_description": {
+              "notify_connection_lost": "Wyświetl jedno powiadomienie po przekroczeniu czasu bez danych.",
+              "notify_connection_restored": "Wyświetl powiadomienie po ponownym odebraniu prawidłowych danych.",
+              "clock_issue": "Pokaż zgłoszenie w sekcji Problemy, gdy zegar sterownika różni się od czasu Home Assistant o ponad 5 minut."
+            }
+          }
         }
       },
       "reconfigure": {
-        "title": "Zmień połączenie SKZP Control",
-        "description": "Zmień adres IP lub port TCP modułu LAN/Wi‑Fi sterownika SKZP.",
+        "title": "Połączenie SKZP Control",
+        "description": "Zmień adres IP lub port TCP modułu LAN/Wi-Fi sterownika.",
         "data": {
           "host": "Adres IP",
           "port": "Port TCP"
@@ -198,34 +236,114 @@
       }
     },
     "error": {
-      "cannot_connect": "Nie udało się połączyć ze sterownikiem. Sprawdź adres IP i port TCP oraz upewnij się, że moduł LAN/Wi‑Fi jest dostępny w sieci.",
-      "cannot_read_device": "Połączono ze sterownikiem, ale nie odebrano prawidłowych danych.",
-      "invalid_host": "Wprowadź poprawny adres IP lub nazwę hosta.",
-      "invalid_port": "Wprowadź numer portu od 1 do 65535."
+      "cannot_connect": "Nie udało się połączyć ze sterownikiem. Sprawdź adres IP i port TCP oraz upewnij się, że moduł LAN/Wi-Fi jest dostępny w sieci i działa w trybie serwera TCP.",
+      "cannot_read_device": "Nawiązano połączenie, ale nie odebrano prawidłowych danych sterownika. Sprawdź, czy port TCP jest taki sam jak w module LAN/Wi-Fi i czy moduł działa w trybie serwera TCP.",
+      "invalid_host": "Wpisz poprawny adres IP lub nazwę hosta.",
+      "invalid_port": "Wpisz numer portu od 1 do 65535."
     },
     "abort": {
-      "already_configured": "To urządzenie jest już skonfigurowane.",
+      "already_configured": "Ten sterownik jest już skonfigurowany.",
       "already_in_progress": "Konfiguracja tego sterownika jest już otwarta. Zamknij poprzedni formularz lub uruchom ponownie Home Assistant.",
       "cannot_read_device": "Nie można dokończyć konfiguracji bez prawidłowych danych sterownika.",
-      "reconfigure_successful": "Ustawienia połączenia zostały zapisane."
+      "reconfigure_successful": "Ustawienia połączenia zostały zapisane.",
+      "reconfigure_unchanged": "Adres IP i port TCP się nie zmieniły."
     }
   },
   "options": {
     "step": {
       "init": {
         "title": "SKZP Control",
-        "description": "Dostosuj wybór encji, ustawienia integracji i profile nastaw.",
+        "description": "Sterownik {controller}{firmware}",
         "menu_options": {
           "entities": "Wybór encji",
           "profiles": "Profile nastaw",
+          "schedule_select": "Programy czasowe",
           "settings": "Ustawienia zaawansowane",
           "finish": "Zapisz ustawienia"
         },
         "menu_option_descriptions": {
           "entities": "Wybierz odczyty, stany i parametry sterownika.",
-          "profiles": "Zarządzaj zapisanymi nastawami sterownika.",
+          "profiles": "Zapisz i wczytaj nastawy sterownika.",
+          "schedule_select": "Ustaw dni i godziny pracy programów sterownika.",
           "settings": "Zmień ustawienia sterowania, komunikacji i powiadomień.",
-          "finish": "Zapisz wybór encji i ustawienia."
+          "finish": "Zapisz wybór encji i ustawienia zaawansowane."
+        }
+      },
+      "schedule_select": {
+        "title": "Programy czasowe",
+        "description": "Wybierz program czasowy.",
+        "menu_options": {
+          "schedule_boiler": "Kocioł",
+          "schedule_ch1": "CO1{ch1_control}",
+          "schedule_ch2": "CO2{ch2_control}",
+          "schedule_ch3": "CO3{ch3_control}",
+          "schedule_dhw": "CWU",
+          "schedule_dhwc": "Cyrkulacja CWU",
+          "init": "← Wróć"
+        },
+        "menu_option_descriptions": {
+          "schedule_boiler": "{boiler}",
+          "schedule_ch1": "{ch1}",
+          "schedule_ch2": "{ch2}",
+          "schedule_ch3": "{ch3}",
+          "schedule_dhw": "{dhw}",
+          "schedule_dhwc": "{dhwc}"
+        }
+      },
+      "schedule_programs": {
+        "title": "Programy czasowe",
+        "description": "**{circuit}{control}**\n\n{notice}{clock_warning}{mode_warning}{days_warning}",
+        "menu_options": {
+          "schedule_p1": "Program 1",
+          "schedule_p2": "Program 2",
+          "schedule_p3": "Program 3",
+          "schedule_p4": "Program 4",
+          "schedule_select": "← Wróć",
+          "init": "← Wróć"
+        },
+        "menu_option_descriptions": {
+          "schedule_p1": "{p1}",
+          "schedule_p2": "{p2}",
+          "schedule_p3": "{p3}",
+          "schedule_p4": "{p4}"
+        }
+      },
+      "schedule_edit": {
+        "title": "Edycja · {circuit} · {program}",
+        "description": "{hint}",
+        "data": {
+          "days": "Dni tygodnia",
+          "ranges": "Aktywne przedziały"
+        },
+        "data_description": {
+          "days": "Program działa tylko w zaznaczone dni."
+        }
+      },
+      "schedule_offline": {
+        "title": "Brak połączenia ze sterownikiem",
+        "description": "{alert_warning}Spróbuj ponownie po przywróceniu połączenia.{alert_end}",
+        "menu_options": {
+          "schedule_select": "Spróbuj ponownie",
+          "schedule_programs": "Spróbuj ponownie",
+          "init": "Menu główne"
+        }
+      },
+      "schedule_missing": {
+        "title": "Brak programów czasowych",
+        "description": "{alert_warning}Sterownik nie przesyła kompletnych danych programów czasowych.{alert_end}",
+        "menu_options": {
+          "schedule_select": "Sprawdź ponownie",
+          "schedule_programs": "Sprawdź ponownie",
+          "init": "Menu główne"
+        }
+      },
+      "schedule_changed": {
+        "title": "Program zmienił się podczas edycji",
+        "description": "{alert_error}Zmiany nie zostały zapisane: program lub połączenie ze sterownikiem zmieniły się w trakcie edycji. Sprawdź aktualny program i wprowadź zmiany ponownie.{alert_end}",
+        "menu_options": {
+          "schedule_select": "Pokaż programy",
+          "schedule_programs": "Pokaż programy",
+          "init": "Menu główne"
         }
       },
       "entities": {
@@ -246,36 +364,67 @@
       },
       "settings": {
         "title": "Ustawienia zaawansowane",
-        "description": "Dostosuj ustawienia sterowania, komunikacji i powiadomień.",
-        "data": {
-          "number_send_delay": "Opóźnienie debounce (sekundy)",
-          "boiler_temp_max": "Maksymalna temperatura zadana kotła",
-          "command_retry_count": "Liczba ponowień",
-          "command_retry_delay": "Opóźnienie ponowienia (sekundy)",
-          "command_confirm_timeout": "Czas oczekiwania na potwierdzenie (sekundy)",
-          "no_data_timeout": "Czas bez danych (sekundy)",
-          "reconnect_delay": "Opóźnienie ponownego połączenia (sekundy)",
-          "notify_connection_lost": "Powiadomienie o utracie połączenia",
-          "notify_connection_restored": "Powiadomienie o odzyskaniu połączenia"
-        },
-        "data_description": {
-          "number_send_delay": "Czas oczekiwania po ostatniej zmianie przed wysłaniem wartości liczbowej. Wyższa wartość ogranicza serię poleceń podczas przesuwania suwaka.",
-          "boiler_temp_max": "Górny limit temperatury zadanej wysyłanej z Home Assistant.",
-          "command_retry_count": "Ile razy ponownie wysłać polecenie, jeśli sterownik nie potwierdzi zmiany. Ustaw 0, aby wyłączyć ponawianie.",
-          "command_retry_delay": "Pauza między kolejnymi próbami wysłania polecenia.",
-          "command_confirm_timeout": "Jak długo czekać na potwierdzenie zmiany w danych ze sterownika.",
-          "no_data_timeout": "Po tym czasie encje staną się niedostępne, pojawi się opcjonalne powiadomienie i połączenie zostanie odświeżone.",
-          "reconnect_delay": "Pauza przed każdą kolejną próbą połączenia TCP.",
-          "notify_connection_lost": "Wyświetl jedno powiadomienie po przekroczeniu czasu bez danych.",
-          "notify_connection_restored": "Wyświetl powiadomienie po ponownym odebraniu prawidłowych danych."
+        "description": "Zmień ustawienia sterowania, połączenia i powiadomień.",
+        "sections": {
+          "control": {
+            "name": "Sterowanie",
+            "data": {
+              "boiler_temp_max": "Maksymalna temperatura zadana kotła",
+              "number_send_delay": "Opóźnienie wysyłania"
+            },
+            "data_description": {
+              "boiler_temp_max": "Górny limit temperatury zadanej wysyłanej z Home Assistant.",
+              "number_send_delay": "Czas oczekiwania po ostatniej zmianie przed wysłaniem wartości liczbowej. Dłuższe opóźnienie ogranicza serię poleceń podczas przesuwania suwaka."
+            }
+          },
+          "command_confirmation": {
+            "name": "Potwierdzanie poleceń",
+            "data": {
+              "command_confirm_timeout": "Czas oczekiwania na potwierdzenie",
+              "command_retry_count": "Liczba ponowień",
+              "command_retry_delay": "Opóźnienie ponowienia"
+            },
+            "data_description": {
+              "command_confirm_timeout": "Jak długo czekać na potwierdzenie zmiany w danych ze sterownika.",
+              "command_retry_count": "Ile razy ponownie wysłać polecenie, jeśli sterownik nie potwierdzi zmiany. Ustaw 0, aby wyłączyć ponawianie.",
+              "command_retry_delay": "Czas oczekiwania między kolejnymi próbami wysłania polecenia."
+            }
+          },
+          "connection": {
+            "name": "Połączenie",
+            "data": {
+              "no_data_timeout": "Czas bez danych",
+              "reconnect_delay": "Opóźnienie ponownego połączenia",
+              "panel_connection_indicator": "Kontrolka połączenia na panelu"
+            },
+            "data_description": {
+              "no_data_timeout": "Po tym czasie encje staną się niedostępne, pojawi się powiadomienie (jeśli jest włączone) i połączenie zostanie nawiązane ponownie.",
+              "reconnect_delay": "Czas oczekiwania przed każdą kolejną próbą połączenia TCP.",
+              "panel_connection_indicator": "Zielona kropka w lewym dolnym rogu panelu sterownika pokazuje połączenie z Home Assistant."
+            }
+          },
+          "notifications": {
+            "name": "Powiadomienia",
+            "data": {
+              "notify_connection_lost": "Powiadomienie o utracie połączenia",
+              "notify_connection_restored": "Powiadomienie o odzyskaniu połączenia",
+              "clock_issue": "Zgłoszenie o różnicy zegara"
+            },
+            "data_description": {
+              "notify_connection_lost": "Wyświetl jedno powiadomienie po przekroczeniu czasu bez danych.",
+              "notify_connection_restored": "Wyświetl powiadomienie po ponownym odebraniu prawidłowych danych.",
+              "clock_issue": "Pokaż zgłoszenie w sekcji Problemy, gdy zegar sterownika różni się od czasu Home Assistant o ponad 5 minut."
+            }
+          }
         }
       },
       "boiler_burner": {
         "title": "Kocioł / Palnik",
-        "description": "Wybierz odczyty, stany i parametry kotła oraz palnika.",
+        "description": "Wybierz encje kotła i palnika.",
         "sections": {
           "sensors": {
             "name": "Sensory i stany",
+            "description": "Odczyty i stany sterownika, tylko do odczytu.",
             "data": {
               "boiler": "Kocioł / Palnik",
               "fuel": "Paliwo"
@@ -283,6 +432,7 @@
           },
           "configuration": {
             "name": "Konfiguracja",
+            "description": "Nastawy sterownika, które można zmieniać.",
             "data": {
               "boiler": "Kocioł",
               "burner": "Palnik",
@@ -301,10 +451,11 @@
       },
       "dhw_buffer": {
         "title": "CWU / Bufor",
-        "description": "Wybierz odczyty, stany i parametry CWU, cyrkulacji oraz bufora.",
+        "description": "Wybierz encje CWU, cyrkulacji i bufora.",
         "sections": {
           "sensors": {
             "name": "Sensory i stany",
+            "description": "Odczyty i stany sterownika, tylko do odczytu.",
             "data": {
               "buffer": "Bufor",
               "dhw": "CWU",
@@ -313,6 +464,7 @@
           },
           "configuration": {
             "name": "Konfiguracja",
+            "description": "Nastawy sterownika, które można zmieniać.",
             "data": {
               "buffer": "Bufor",
               "dhw": "CWU",
@@ -323,10 +475,11 @@
       },
       "dhw": {
         "title": "CWU",
-        "description": "Wybierz odczyty, stany i parametry CWU oraz cyrkulacji.",
+        "description": "Wybierz encje CWU i cyrkulacji.",
         "sections": {
           "sensors": {
             "name": "Sensory i stany",
+            "description": "Odczyty i stany sterownika, tylko do odczytu.",
             "data": {
               "dhw": "CWU",
               "dhwc": "Cyrkulacja CWU"
@@ -334,6 +487,7 @@
           },
           "configuration": {
             "name": "Konfiguracja",
+            "description": "Nastawy sterownika, które można zmieniać.",
             "data": {
               "dhw": "CWU",
               "dhwc": "Cyrkulacja CWU"
@@ -343,10 +497,11 @@
       },
       "circuit": {
         "title": "Obieg CO{number}",
-        "description": "Wybierz odczyty, stany i parametry obiegu CO{number}.",
+        "description": "Wybierz encje obiegu CO{number}.",
         "sections": {
           "sensors": {
             "name": "Sensory i stany",
+            "description": "Odczyty i stany sterownika, tylko do odczytu.",
             "data": {
               "circuit": "Obieg",
               "mixer": "Mieszacz",
@@ -355,6 +510,7 @@
           },
           "configuration": {
             "name": "Konfiguracja",
+            "description": "Nastawy sterownika, które można zmieniać.",
             "data": {
               "work_mode": "Obieg",
               "mixer": "Mieszacz",
@@ -375,23 +531,9 @@
           "init": "← Wróć"
         },
         "menu_option_descriptions": {
+          "profile_save": "Utwórz profil z nastaw sterownika.",
+          "profile_import": "Utwórz profil z pliku.",
           "profile_manage": "Wczytaj, edytuj lub usuń zapisany profil."
-        }
-      },
-      "profile_save": {
-        "title": "Zapisz bieżące nastawy",
-        "menu_options": {
-          "profile_save_new": "Utwórz nowy profil",
-          "profile_save_update": "Aktualizuj istniejący profil",
-          "profiles": "← Wróć"
-        }
-      },
-      "profile_import": {
-        "title": "Importuj profil",
-        "menu_options": {
-          "profile_import_new": "Utwórz nowy profil",
-          "profile_import_update": "Aktualizuj istniejący profil",
-          "profiles": "← Wróć"
         }
       },
       "profile_confirm": {
@@ -404,129 +546,143 @@
       },
       "profile_temperature_limit": {
         "title": "Przekroczenie limitu temperatury",
-        "description": "Temperatura zadana kotła {value} przekracza limit integracji wynoszący {limit}.\n\nZgoda dotyczy tylko tego wysyłania profilu.",
+        "description": "{alert_warning}Temperatura zadana kotła {value} przekracza limit {limit} z ustawień integracji.{br}Limit w ustawieniach się nie zmieni.{alert_end}",
         "menu_options": {
-          "profile_preview": "Wróć do wyboru nastaw",
-          "profile_send_override": "Wyślij mimo to"
+          "profile_send_override": "Wyślij mimo to",
+          "profile_preview": "Popraw wybór nastaw",
+          "profile_menu": "Anuluj"
         }
       },
       "profile_apply": {
         "title": "Wysyłanie nastaw"
       },
       "profile_result": {
-        "title": "Wynik wysyłania nastaw"
+        "title": "Wynik wysyłania · {profile}"
       },
       "profile_download": {
-        "title": "Pobierz profil",
-        "description": "{download_link}\n\nOdnośnik jest ważny przez 10 minut lub do zamknięcia formularza."
+        "title": "Pobieranie profilu · {profile}",
+        "description": "{download_link}\n\nOdnośnik jest ważny przez 10 minut lub do zamknięcia okna. Zatwierdź, aby wrócić do menu."
       },
       "profile_delete": {
-        "title": "Usuń profil",
-        "description": "Usunąć profil „{name}”?",
+        "title": "Usuwanie profilu",
+        "description": "{alert_warning}Usunąć profil „{name}”? Tej operacji nie można cofnąć.{alert_end}",
         "menu_options": {
           "profile_delete_confirm": "Usuń profil",
           "profile_menu": "Anuluj"
         }
       },
-      "profile_unchanged": {
-        "title": "Brak zmian",
-        "description": "Nastawy profilu są zgodne z aktualnymi nastawami sterownika.{skipped}"
-      },
       "profile_import_review": {
-        "title": "Zapisz importowany profil",
-        "description": "Sprawdź nastawy i zapisz profil.\n\n{settings}{skipped}",
+        "title": "Import profilu",
+        "description": "{model}{skipped}Sprawdź nastawy i zapisz profil.\n\n{settings}",
         "data": {
           "name": "Nazwa profilu",
           "description": "Opis"
         }
       },
       "profile_manage": {
-        "title": "Zarządzaj profilami"
+        "title": "Zarządzanie profilami"
       },
       "profile_menu": {
-        "title": "Zarządzaj profilem",
+        "title": "Zarządzanie profilem",
         "menu_options": {
           "profile_load": "Wczytaj do sterownika",
-          "profile_rename": "Zmień nazwę i opis",
           "profile_edit_settings": "Edytuj nastawy",
-          "profile_remove_settings": "Usuń nastawy z profilu",
+          "profile_schedules": "Edytuj programy czasowe",
+          "profile_update_current": "Aktualizuj ze sterownika",
+          "profile_update_file": "Aktualizuj z pliku",
+          "profile_rename": "Zmień nazwę i opis",
+          "profile_copy": "Utwórz kopię",
           "profile_export": "Pobierz profil",
           "profile_delete": "Usuń profil",
           "profile_manage": "← Wróć"
+        },
+        "menu_option_descriptions": {
+          "profile_load": "Wyślij nastawy profilu do sterownika.",
+          "profile_edit_settings": "Zmień wartości, dodaj lub usuń nastawy.",
+          "profile_schedules": "Ustaw dni i godziny programów zapisanych w profilu.",
+          "profile_update_current": "Przenieś do profilu obecne nastawy sterownika.",
+          "profile_update_file": "Przenieś do profilu nastawy z pliku JSON.",
+          "profile_rename": "Zmień nazwę i opis widoczne na liście profili.",
+          "profile_copy": "Utwórz nowy profil z tymi samymi nastawami.",
+          "profile_export": "Zapisz profil jako plik JSON.",
+          "profile_delete": "Usuń profil na stałe."
         }
       },
       "profile_rename": {
-        "title": "Zmień nazwę i opis",
+        "title": "Zmiana nazwy i opisu · {profile}",
         "data": {
           "name": "Nazwa profilu",
           "description": "Opis"
+        }
+      },
+      "profile_schedules": {
+        "title": "Programy czasowe",
+        "description": "{notice}### {name}\n\nWybierz program czasowy.",
+        "menu_options": {
+          "profile_schedule_boiler": "Kocioł",
+          "profile_schedule_ch1": "CO1{ch1_control}",
+          "profile_schedule_ch2": "CO2{ch2_control}",
+          "profile_schedule_ch3": "CO3{ch3_control}",
+          "profile_schedule_dhw": "CWU",
+          "profile_schedule_dhwc": "Cyrkulacja CWU",
+          "profile_menu": "← Wróć"
+        },
+        "menu_option_descriptions": {
+          "profile_schedule_boiler": "{boiler}",
+          "profile_schedule_ch1": "{ch1}",
+          "profile_schedule_ch2": "{ch2}",
+          "profile_schedule_ch3": "{ch3}",
+          "profile_schedule_dhw": "{dhw}",
+          "profile_schedule_dhwc": "{dhwc}"
+        }
+      },
+      "profile_schedule_programs": {
+        "title": "Programy czasowe",
+        "description": "{notice}### {name}\n\n**{circuit}{control}**\n\n{mode_warning}{days_warning}",
+        "menu_options": {
+          "profile_schedule_p1": "Program 1",
+          "profile_schedule_p2": "Program 2",
+          "profile_schedule_p3": "Program 3",
+          "profile_schedule_p4": "Program 4",
+          "profile_schedules": "← Wróć",
+          "profile_menu": "← Wróć"
+        },
+        "menu_option_descriptions": {
+          "profile_schedule_p1": "{p1}",
+          "profile_schedule_p2": "{p2}",
+          "profile_schedule_p3": "{p3}",
+          "profile_schedule_p4": "{p4}"
+        }
+      },
+      "profile_schedule_edit": {
+        "title": "Edycja · {circuit} · {program}",
+        "description": "### {name}{hint}",
+        "data": {
+          "days": "Dni tygodnia",
+          "ranges": "Aktywne przedziały"
+        },
+        "data_description": {
+          "days": "Program działa tylko w zaznaczone dni."
         }
       },
       "profile_delete_error": {
-        "title": "Nie udało się usunąć profilu"
+        "title": "Nie udało się usunąć profilu · {profile}",
+        "description": "Zatwierdź, aby wrócić do menu."
       },
       "profile_file": {
-        "title": "Importuj profil",
-        "description": "Wybierz plik z nastawami sterownika.",
+        "description": "Wybierz plik z nastawami sterownika. Zatwierdź bez pliku, aby wrócić do menu.",
         "data": {
           "file": "Plik JSON"
+        },
+        "data_description": {
+          "file": "Profil z SKZP Control albo plik nastaw z aplikacji Timel, do 64 KiB."
         }
       },
-      "profile_name": {
-        "title": "Utwórz nowy profil",
-        "description": "Utwórz profil z bieżących nastaw sterownika.{skipped}",
-        "data": {
-          "name": "Nazwa profilu",
-          "description": "Opis"
-        }
-      },
-      "profile_update_pick": {
-        "title": "Wybierz profil do aktualizacji"
-      },
-      "profile_remove_settings": {
-        "title": "Usuń nastawy z profilu",
-        "description": "Profil: {name}\n\nZaznacz nastawy do usunięcia z profilu.{skipped}",
-        "sections": {
-          "boiler_burner": {
-            "data": {
-              "settings": "Nastawy"
-            }
-          },
-          "dhw_buffer": {
-            "data": {
-              "settings": "Nastawy"
-            }
-          },
-          "ch1": {
-            "data": {
-              "settings": "Nastawy"
-            }
-          },
-          "ch2": {
-            "data": {
-              "settings": "Nastawy"
-            }
-          },
-          "ch3": {
-            "data": {
-              "settings": "Nastawy"
-            }
-          }
-        }
-      },
-      "profile_remove_confirm": {
-        "title": "Potwierdź usunięcie nastaw z profilu",
+      "profile_edit_confirm": {
+        "title": "Potwierdź zmiany w profilu",
         "menu_options": {
-          "profile_write_commit": "Usuń nastawy z profilu",
-          "profile_write_back": "Popraw wybór nastaw",
-          "profile_write_cancel": "Anuluj"
-        }
-      },
-      "profile_create_confirm": {
-        "title": "Potwierdź zapis profilu",
-        "menu_options": {
-          "profile_write_commit": "Zapisz profil",
-          "profile_write_back": "Popraw wybór nastaw",
+          "profile_write_commit": "Zapisz zmiany w profilu",
+          "profile_write_back": "Popraw nastawy",
           "profile_write_cancel": "Anuluj"
         }
       },
@@ -538,48 +694,47 @@
           "profile_write_cancel": "Anuluj"
         }
       },
-      "profile_duplicate": {
-        "title": "Powtarzająca się nazwa",
-        "description": "Istnieje już profil o nazwie „{name}”. Zapisać mimo to?",
-        "menu_options": {
-          "profile_duplicate_continue": "Zapisz mimo to",
-          "profile_duplicate_edit": "Zmień nazwę",
-          "profiles": "Anuluj"
-        }
-      },
-      "profile_write_unchanged": {
-        "title": "Brak zmian"
-      },
       "profile_save_error": {
-        "title": "Nie udało się odczytać nastaw"
+        "title": "Nie udało się odczytać nastaw",
+        "description": "Zatwierdź, aby wrócić do menu."
       },
       "profile_write_error": {
-        "title": "Nie udało się zapisać profilu"
+        "title": "Nie udało się zapisać profilu",
+        "description": "Zatwierdź, aby wrócić do menu."
       }
     },
     "error": {
-      "profile_offline": "Brak aktualnego połączenia ze sterownikiem.",
+      "schedule_unavailable": "Brak aktualnych danych programu czasowego.",
+      "schedule_busy": "Trwa wysyłanie innego polecenia. Spróbuj ponownie za chwilę.",
+      "schedule_not_confirmed": "Sterownik nie potwierdził programu. Otwórz program ponownie, aby sprawdzić zapis.",
+      "schedule_hours_not_confirmed": "Sterownik nie potwierdził godzin programu. Wybierz „Zatwierdź”, aby spróbować ponownie.",
+      "schedule_days_not_confirmed": "Godziny programu zostały zapisane, ale sterownik nie potwierdził dni. Wybierz „Zatwierdź”, aby ponowić zapis dni.",
+      "schedule_send_failed": "Nie udało się wysłać programu. Otwórz program ponownie, aby sprawdzić stan sterownika.",
+      "profile_offline": "Brak połączenia lub aktualnych danych ze sterownika.",
       "profile_model_mismatch": "Profil pochodzi z innego modelu sterownika.",
-      "profile_invalid_pair": "Wartość minimalna nie może być większa od maksymalnej. Zaznacz również powiązaną nastawę lub popraw profil.",
+      "profile_invalid_pair": "Wartość minimalna nie może być większa niż maksymalna. Zaznacz również powiązaną nastawę lub popraw profil.",
+      "profile_invalid_pair_named": "{pair} Zaznacz również powiązaną nastawę lub popraw profil.",
       "profile_changed": "Dane zmieniły się. Sprawdź ponownie podgląd i wybór nastaw.",
-      "profile_no_selection": "Zaznacz przynajmniej jedną zmianę.",
+      "profile_no_selection": "Zaznacz co najmniej jedną nastawę.",
       "profile_busy": "Trwa wysyłanie innego polecenia lub profilu. Spróbuj ponownie po zakończeniu.",
-      "profile_not_confirmed": "Sterownik nie potwierdził zmiany. Import zatrzymano; wcześniejsze zapisy pozostają w sterowniku.",
-      "profile_send_failed": "Wysyłanie przerwano. Sprawdź nastawy sterownika przed ponowieniem importu.",
-      "profile_cancelled": "Import anulowano. Wysłane wcześniej nastawy mogły już zostać zapisane.",
-      "invalid_profile": "Niepoprawny lub nieobsługiwany plik profilu. Wymagany JSON SKZP Control lub Timel (maks. 64 KiB).",
+      "profile_not_confirmed": "Sterownik nie potwierdził nastawy, więc wysyłanie zatrzymano.",
+      "profile_send_failed": "Wysyłanie przerwano. Sprawdź nastawy sterownika przed ponownym wysłaniem.",
+      "profile_cancelled": "Wysyłanie anulowano.",
+      "invalid_profile": "Niepoprawny lub nieobsługiwany plik profilu. Wymagany plik JSON SKZP Control lub Timel (maks. 64 KiB).",
       "profile_empty": "Brak poprawnych nastaw obsługiwanych przez ten sterownik.",
-      "profile_count_limit": "Zapisano już 20 profili. Usuń jeden z nich przed dodaniem kolejnego.",
-      "profile_invalid_name": "Podaj nazwę o długości od 1 do 80 znaków.",
+      "profile_count_limit": "Zapisano już 50 profili. Usuń jeden z nich przed dodaniem kolejnego.",
+      "profile_invalid_name": "Wpisz nazwę o długości od 1 do 80 znaków.",
+      "profile_name_exists": "Profil o tej nazwie już istnieje. Wpisz inną nazwę.",
       "profile_storage_error": "Nie udało się odczytać lub zapisać pliku profilu.",
       "profile_required": "Wybierz profil lub wróć do menu.",
-      "profile_file_required": "Wybierz plik JSON lub wróć do menu.",
       "profile_invalid_description": "Opis może zawierać maksymalnie 1000 znaków.",
-      "invalid_value": "Podaj poprawną wartość lub wybierz dostępny tryb.",
+      "invalid_value": "Wpisz poprawną wartość lub wybierz dostępny tryb.",
       "out_of_range": "Wartość jest poza dozwolonym zakresem.",
-      "profile_comparison_unavailable": "Nie można porównać nastaw. Brak poprawnych, aktualnych danych sterownika.",
-      "profile_no_removal": "Zaznacz co najmniej jedną nastawę do usunięcia.",
-      "profile_boiler_limit": "Temperatura zadana kotła przekracza limit integracji."
+      "profile_comparison_unavailable": "Nie można porównać nastaw. Brak prawidłowych, aktualnych danych sterownika.",
+      "profile_boiler_limit": "Temperatura zadana kotła przekracza limit integracji.",
+      "schedule_invalid_ranges": "Godzina „Do” musi być późniejsza niż „Od” ({range}). Przedział przez północ podziel na dwa: {start}–24:00 i 00:00–{end}.",
+      "schedule_empty_range": "Przedział {range} jest pusty – godzina „Do” musi być późniejsza niż „Od”.",
+      "schedule_invalid_time": "Wybierz godzinę z listy."
     },
     "progress": {
       "profile_apply": "Wysyłanie nastaw do sterownika…\n\nNie zamykaj okna podczas wysyłania."
@@ -596,19 +751,19 @@
       "message": "Nie można wysłać polecenia. Brak połączenia lub aktualnych danych ze sterownika."
     },
     "missing_command_credentials": {
-      "message": "Brakuje danych wymaganych do wysłania polecenia: {fields}."
+      "message": "Sterownik nie przesłał danych potrzebnych do wysłania polecenia ({fields}). Spróbuj ponownie za chwilę."
     },
     "unsupported_controller_command": {
       "message": "To polecenie jest niedostępne dla tego modelu lub wersji oprogramowania sterownika."
     },
     "command_send_failed": {
-      "message": "Nie udało się wysłać polecenia do sterownika SKZP: {error}."
+      "message": "Nie udało się wysłać polecenia do sterownika. Szczegóły błędu są w dzienniku Home Assistant."
     },
     "command_not_confirmed": {
-      "message": "Sterownik nie potwierdził zmiany {parameter} na {value} po wykorzystaniu wszystkich prób. W Home Assistant przywrócono ostatnią znaną wartość."
+      "message": "Sterownik nie potwierdził zmiany „{parameter}” na {value} po wykorzystaniu wszystkich prób. W Home Assistant przywrócono ostatnią znaną wartość."
     },
     "initial_data_timeout": {
-      "message": "Nie odebrano prawidłowych danych ze sterownika {host}:{port} w ciągu {seconds} s. Próba zostanie ponowiona automatycznie."
+      "message": "Nie odebrano prawidłowych danych ze sterownika {host}:{port} w ciągu {seconds} s. Próba zostanie ponowiona automatycznie."
     },
     "unsupported_model": {
       "message": "Nieobsługiwany model lub wersja oprogramowania sterownika ({model})."
@@ -618,6 +773,12 @@
     },
     "profile_busy": {
       "message": "Trwa wysyłanie innego polecenia lub profilu. Spróbuj ponownie po zakończeniu."
+    }
+  },
+  "issues": {
+    "clock_drift": {
+      "title": "Ustaw zegar sterownika {name}",
+      "description": "Sterownik pokazuje {controller}, a Home Assistant {home_assistant} ({weekday}). Programy czasowe działają według zegara sterownika.\n\nGodzinę, datę i dzień tygodnia zmienisz na panelu sterownika w menu „USTAW CZAS”."
     }
   },
   "entity": {
@@ -707,7 +868,7 @@
         "name": "Podajnik Podawanie maks."
       },
       "boiler_power": {
-        "name": "Kocioł Moc"
+        "name": "Kocioł Moc znamionowa"
       },
       "dhw_temp_setpoint": {
         "name": "CWU Temp. zadana"
@@ -773,7 +934,7 @@
         "name": "CO{number} Reg. pogodowy Korekta"
       },
       "ch_weather_stop_temp": {
-        "name": "CO{number} Reg. pogodowy Temp. wył. obwodu"
+        "name": "CO{number} Reg. pogodowy Temp. wył. obiegu"
       },
       "weather_correction": {
         "name": "Reg. pogodowy Korekta"
@@ -843,8 +1004,8 @@
         "name": "CO{number} Reg. pokojowy Tryb pracy",
         "state": {
           "off": "Wyłączony",
-          "economy": "Temp. Ekonomiczna",
-          "comfort": "Temp. Komfortowa",
+          "economy": "Temp. ekonomiczna",
+          "comfort": "Temp. komfortowa",
           "timer": "Program czasowy"
         }
       }
@@ -909,7 +1070,7 @@
         "name": "Kocioł Temp. powrotu"
       },
       "burner_temp": {
-        "name": "Palnik Temp."
+        "name": "Podajnik Temp."
       },
       "exhaust_temp": {
         "name": "Kocioł Temp. spalin"
@@ -921,10 +1082,10 @@
         "name": "Foto"
       },
       "boiler_reduced_setpoint": {
-        "name": "Kocioł Temp. obniżenia"
+        "name": "Kocioł Temp. zadana po obniżeniu"
       },
       "boiler_power_current": {
-        "name": "Kocioł Moc"
+        "name": "Kocioł Moc aktualna"
       },
       "fuel_input_power": {
         "name": "Kocioł Moc z paliwa"
@@ -942,13 +1103,13 @@
         "name": "Paliwo Pozostały czas"
       },
       "fuel_consumption_total": {
-        "name": "Zużycie całkowite"
+        "name": "Paliwo Zużycie całkowite"
       },
       "fuel_consumption_daily": {
-        "name": "Zużycie dobowe"
+        "name": "Paliwo Zużycie dobowe"
       },
       "fuel_consumption_rate": {
-        "name": "Zużycie chwilowe"
+        "name": "Paliwo Zużycie chwilowe"
       },
       "fuel_caloric": {
         "name": "Paliwo Kaloryczność"
@@ -1030,7 +1191,7 @@
         "work_air_max": "Powietrze maks.",
         "air": "Powietrze",
         "standby_air_time": "Czas nadmuchu",
-        "standby_exit_time": "Wyjście z czuwania",
+        "standby_exit_time": "Wyjście",
         "air_min": "Min. (10% mocy)",
         "air_max": "Maks. (100% mocy)",
         "feed_air_boost": "Dodatkowe przy podawaniu",
@@ -1044,10 +1205,10 @@
         "mixer_opening_max": "Otwarcie maks.",
         "mixer_gain": "Wzmocnienie",
         "mixer_stabilization_time": "Czas stabilizacji",
-        "mixer_temp_setpoint": "Zadana",
-        "mixer_temp_min": "Minimalna",
-        "mixer_temp_max": "Maksymalna",
-        "mixer_temp_reduction": "Obniżenia",
+        "mixer_temp_setpoint": "Temp. zadana",
+        "mixer_temp_min": "Temp. min.",
+        "mixer_temp_max": "Temp. maks.",
+        "mixer_temp_reduction": "Temp. obniżenia",
         "room_comfort_temp": "Temp. komfortowa",
         "room_eco_temp": "Temp. ekonomiczna",
         "weather_correction": "Korekta",
@@ -1059,12 +1220,12 @@
         "work_mode": "Tryb pracy",
         "boiler_temp_current": "Temp. kotła aktualna",
         "boiler_return_temp": "Temp. powrotu",
-        "burner_temp": "Temp. palnika",
+        "burner_temp": "Temp. podajnika",
         "exhaust_temp": "Temp. spalin",
         "oxygen": "Tlen",
         "flame_sensor": "Foto",
         "boiler_reduced_setpoint": "Temp. zadana po obniżeniu",
-        "boiler_power_current": "Moc kotła",
+        "boiler_power_current": "Moc kotła aktualna",
         "fuel_input_power": "Moc z paliwa",
         "fan_power": "Moc wentylatora",
         "fuel_capacity": "Pojemność zasobnika",
@@ -1085,22 +1246,122 @@
         "pump_state": "Pompa włączona/wyłączona",
         "heater": "Grzałka włączona/wyłączona"
       }
+    },
+    "schedule_range": {
+      "fields": {
+        "start": {
+          "name": "Od",
+          "description": "Godziny co 30 minut."
+        },
+        "end": {
+          "name": "Do",
+          "description": "Musi być późniejsza niż „Od”. Nachodzące na siebie przedziały zostaną połączone."
+        }
+      }
     }
   },
   "common": {
     "controller_name": "Sterownik {model}",
     "firmware_version": "Wersja oprogramowania: {version}",
+    "schedule_circuit_boiler": "Kocioł",
+    "schedule_circuit_ch1": "CO1",
+    "schedule_circuit_ch2": "CO2",
+    "schedule_circuit_ch3": "CO3",
+    "schedule_circuit_dhw": "CWU",
+    "schedule_circuit_dhwc": "Cyrkulacja CWU",
+    "schedule_day_mon": "Poniedziałek",
+    "schedule_day_tue": "Wtorek",
+    "schedule_day_wed": "Środa",
+    "schedule_day_thu": "Czwartek",
+    "schedule_day_fri": "Piątek",
+    "schedule_day_sat": "Sobota",
+    "schedule_day_sun": "Niedziela",
+    "schedule_day_short_mon": "Pn",
+    "schedule_day_short_tue": "Wt",
+    "schedule_day_short_wed": "Śr",
+    "schedule_day_short_thu": "Cz",
+    "schedule_day_short_fri": "Pt",
+    "schedule_day_short_sat": "So",
+    "schedule_day_short_sun": "Nd",
+    "schedule_no_days": "brak dni",
+    "schedule_no_hours": "brak godzin",
+    "schedule_empty": "brak ustawień",
+    "schedule_program": "Program {number}",
+    "schedule_program_active": "✓ Program w użyciu",
+    "schedule_program_no_intervals": "⚠ Program w użyciu – brak przedziałów",
+    "schedule_days_missing": "{alert_info}Dni bez przedziałów w żadnym programie: {days} – w te dni przez całą dobę {effect}.{alert_end}",
+    "schedule_days_missing_all": "{alert_warning}Żaden program nie ma jednocześnie zaznaczonych dni i przedziałów – przez cały czas {effect}.{alert_end}",
+    "schedule_outside_boiler": "kocioł pracuje jak poza przedziałami",
+    "schedule_outside_dhw": "grzanie CWU jest wyłączone",
+    "schedule_outside_dhwc": "pompa cyrkulacji jest wyłączona",
+    "schedule_outside_pump": "pompa jest wyłączona",
+    "schedule_outside_room": "obowiązuje temperatura ekonomiczna{eco}",
+    "schedule_outside_circuit": "obieg pracuje jak poza przedziałami",
+    "schedule_value_unchanged": "{value}, bez zmiany",
+    "schedule_control_mixer": "Mieszacz",
+    "schedule_control_pump": "Pompa",
+    "schedule_control_room": "Regulator pokojowy",
+    "schedule_boiler_hint": "W aktywnych przedziałach temperatura zadana. Poza nimi temperatura obniżona o „Wartość obniżenia temp.”{reduction}, a zależnie od ustawień kotła palnik może się wygasić.",
+    "schedule_dhw_hint": "W aktywnych przedziałach grzanie CWU włączone, poza nimi wyłączone.",
+    "schedule_dhwc_hint": "W aktywnych przedziałach pompa cyrkulacji włączona, poza nimi wyłączona.",
+    "schedule_ch_hint_mixer": "W aktywnych przedziałach temperatura zadana. Poza nimi pompa wyłączona, a przy opcji „Stale włączona gdy mieszacz” temperatura obniżona o „Temp. obniżenia”{reduction}.",
+    "schedule_ch_hint_pump": "W aktywnych przedziałach pompa włączona, poza nimi wyłączona.",
+    "schedule_ch_hint_circuit": "Z mieszaczem: w aktywnych przedziałach temperatura zadana, poza nimi pompa wyłączona, a przy opcji „Stale włączona gdy mieszacz” temperatura obniżona o „Temp. obniżenia”{reduction}.{br}Bez mieszacza: w aktywnych przedziałach pompa włączona, poza nimi wyłączona.",
+    "schedule_ch_hint_room": "W aktywnych przedziałach temperatura komfortowa{comfort}, poza nimi ekonomiczna{eco}.",
+    "schedule_ch_hint_both_mixer": "Obieg: w aktywnych przedziałach temperatura zadana, poza nimi pompa wyłączona, a przy opcji „Stale włączona gdy mieszacz” temperatura obniżona o „Temp. obniżenia”{reduction}.{br}Regulator pokojowy: w aktywnych przedziałach temperatura komfortowa{comfort}, poza nimi ekonomiczna{eco}.",
+    "schedule_ch_hint_both_pump": "Obieg: w aktywnych przedziałach pompa włączona, poza nimi wyłączona.{br}Regulator pokojowy: w aktywnych przedziałach temperatura komfortowa{comfort}, poza nimi ekonomiczna{eco}.",
+    "schedule_ch_hint_both": "Obieg z mieszaczem: w aktywnych przedziałach temperatura zadana, poza nimi pompa wyłączona, a przy opcji „Stale włączona gdy mieszacz” temperatura obniżona o „Temp. obniżenia”{reduction}.{br}Obieg bez mieszacza: w aktywnych przedziałach pompa włączona, poza nimi wyłączona.{br}Regulator pokojowy: w aktywnych przedziałach temperatura komfortowa{comfort}, poza nimi ekonomiczna{eco}.",
+    "schedule_mode_warning_boiler": "{alert_warning}Tryb pracy kotła to „{mode}” – program zacznie działać po zmianie trybu na „Program czasowy”.{alert_end}",
+    "schedule_mode_warning_boiler_profile": "{alert_warning}Tryb pracy kotła zapisany w profilu to „{mode}” – program zacznie działać po zmianie trybu na „Program czasowy”.{alert_end}",
+    "schedule_mode_warning_dhw": "{alert_warning}Tryb pracy CWU to „{mode}” – program zacznie działać po zmianie trybu na „Program czasowy”.{alert_end}",
+    "schedule_mode_warning_dhw_profile": "{alert_warning}Tryb pracy CWU zapisany w profilu to „{mode}” – program zacznie działać po zmianie trybu na „Program czasowy”.{alert_end}",
+    "schedule_mode_warning_dhwc": "{alert_warning}Tryb pracy cyrkulacji CWU to „{mode}” – program zacznie działać po zmianie trybu na „Program czasowy”.{alert_end}",
+    "schedule_mode_warning_dhwc_profile": "{alert_warning}Tryb pracy cyrkulacji CWU zapisany w profilu to „{mode}” – program zacznie działać po zmianie trybu na „Program czasowy”.{alert_end}",
+    "schedule_mode_warning_ch": "{alert_warning}Tryb pracy obiegu to „{mode}” – program zacznie działać po zmianie trybu na „Program czasowy”.{alert_end}",
+    "schedule_mode_warning_ch_profile": "{alert_warning}Tryb pracy obiegu zapisany w profilu to „{mode}” – program zacznie działać po zmianie trybu na „Program czasowy”.{alert_end}",
+    "schedule_mode_warning_ch_or_room": "{alert_warning}Tryb pracy obiegu to „{mode}” – program zacznie działać po zmianie trybu obiegu na „Program czasowy” albo po ustawieniu obiegu na „Aktywny”, a regulatora pokojowego na „Program czasowy”.{alert_end}",
+    "schedule_mode_warning_ch_or_room_profile": "{alert_warning}Tryb pracy obiegu zapisany w profilu to „{mode}” – program zacznie działać po zmianie trybu obiegu na „Program czasowy” albo po ustawieniu obiegu na „Aktywny”, a regulatora pokojowego na „Program czasowy”.{alert_end}",
+    "schedule_mode_warning_ch_room": "{alert_warning}Tryb pracy obiegu to „{mode}” – program zacznie działać po zmianie trybu obiegu na „Aktywny”, a regulatora pokojowego na „Program czasowy”.{alert_end}",
+    "schedule_mode_warning_ch_room_profile": "{alert_warning}Tryb pracy obiegu zapisany w profilu to „{mode}” – program zacznie działać po zmianie trybu obiegu na „Aktywny”, a regulatora pokojowego na „Program czasowy”.{alert_end}",
+    "schedule_mode_warning_ch_room_panel": "{alert_warning}Tryb pracy obiegu to „{mode}” – program zacznie działać po zmianie trybu obiegu na „Program czasowy” na panelu sterownika albo po ustawieniu obiegu na „Aktywny”, a regulatora pokojowego na „Program czasowy”.{alert_end}",
+    "schedule_mode_warning_ch_room_panel_profile": "{alert_warning}Tryb pracy obiegu zapisany w profilu to „{mode}” – program zacznie działać po zmianie trybu obiegu na „Program czasowy” na panelu sterownika albo po ustawieniu obiegu na „Aktywny”, a regulatora pokojowego na „Program czasowy”.{alert_end}",
+    "schedule_mode_warning_room": "{alert_warning}Tryb pracy regulatora pokojowego to „{mode}” – program zacznie działać po zmianie trybu na „Program czasowy”.{alert_end}",
+    "schedule_mode_warning_room_profile": "{alert_warning}Tryb pracy regulatora pokojowego zapisany w profilu to „{mode}” – program zacznie działać po zmianie trybu na „Program czasowy”.{alert_end}",
+    "schedule_ch_unused": "{alert_warning}Program nie działa – ani obieg, ani regulator pokojowy nie ma trybu „Program czasowy”.{alert_end}",
+    "schedule_ch_unused_profile": "{alert_warning}Program nie działa – ani obieg, ani regulator pokojowy nie ma trybu „Program czasowy” zapisanego w profilu.{alert_end}",
+    "schedule_ch_room_ignored": "{alert_info}Regulator pokojowy jest pomijany – programem steruje tryb pracy obiegu.{alert_end}",
+    "schedule_ch_room_ignored_profile": "{alert_info}Regulator pokojowy jest pomijany – programem steruje tryb pracy obiegu zapisany w profilu.{alert_end}",
+    "schedule_mode_constant_temp": "Stała temp.",
+    "schedule_mode_off": "Wyłączony",
+    "schedule_mode_automatic": "Automatyczny",
+    "schedule_mode_pump_always_on": "Pompa stale wł.",
+    "schedule_mode_active": "Aktywny",
+    "schedule_mode_economy": "Temp. ekonomiczna",
+    "schedule_mode_comfort": "Temp. komfortowa",
+    "schedule_time_start": "Od",
+    "schedule_time_end": "Do",
+    "schedule_clock_warning": "{alert_warning}Zegar sterownika ({controller}) różni się od czasu Home Assistant ({home_assistant}). Programy działają według zegara sterownika.{alert_end}",
+    "clock_weekday_mon": "poniedziałek",
+    "clock_weekday_tue": "wtorek",
+    "clock_weekday_wed": "środa",
+    "clock_weekday_thu": "czwartek",
+    "clock_weekday_fri": "piątek",
+    "clock_weekday_sat": "sobota",
+    "clock_weekday_sun": "niedziela",
+    "schedule_saved": "{alert_success}Sterownik potwierdził zapis programu.{merged}{alert_end}",
+    "schedule_merged": "Nachodzące na siebie przedziały połączono: {ranges}.",
+    "schedule_unchanged": "{alert_info}Brak zmian – program nie został wysłany do sterownika.{alert_end}",
     "no_alarms": "Brak alarmów",
     "active_alarm_count": "Aktywne alarmy: {count}",
     "state_on": "włączony",
     "state_off": "wyłączony",
-    "connection_lost_title": "Brak komunikacji ze sterownikiem SKZP",
-    "connection_lost_message": "Nie odebrano prawidłowych danych ze sterownika {host}:{port} przez co najmniej {seconds} s. Sprawdź połączenie.",
-    "connection_restored_title": "Przywrócono komunikację ze sterownikiem SKZP",
+    "connection_lost_title": "Utracono połączenie ze sterownikiem SKZP",
+    "connection_lost_message": "Nie odebrano prawidłowych danych ze sterownika {host}:{port} przez co najmniej {seconds} s. Integracja próbuje połączyć się ponownie. Sprawdź, czy moduł LAN/Wi-Fi jest włączony i dostępny w sieci.",
+    "connection_restored_title": "Przywrócono połączenie ze sterownikiem SKZP",
     "connection_restored_message": "Sterownik {host}:{port} ponownie przesyła dane.",
     "alarm_no_fuel": "Brak paliwa",
     "alarm_boiler_overheat": "Przegrzanie kotła",
-    "alarm_burner_overheat": "Przegrzanie palnika",
+    "alarm_burner_overheat": "Przegrzanie podajnika",
     "alarm_flame_loss": "Zanik płomienia",
     "alarm_boiler_sensor_fault": "Błąd czujnika kotła",
     "alarm_feeder_sensor_fault": "Błąd czujnika podajnika",
@@ -1115,58 +1376,83 @@
     "alarm_high_boiler_temp": "Wysoka temperatura kotła",
     "profile_on": "Włączony",
     "profile_off": "Wyłączony",
-    "profile_skip_unsupported": "nieobsługiwany parametr",
-    "profile_skip_invalid_value": "niepoprawna wartość lub tryb",
-    "profile_skip_out_of_range": "wartość poza dozwolonym zakresem",
-    "profile_skip_duplicate": "powtórzona nastawa",
-    "profile_skipped": "Pominięte parametry:",
-    "profile_result_saved": "Zapisane",
+    "profile_skipped": "Pominięte parametry",
+    "profile_result_saved": "Potwierdzone",
     "profile_result_failed": "Niepotwierdzone",
     "profile_result_remaining": "Niewysłane",
     "profile_download_label": "Pobierz plik",
     "profile_back": "← Wróć",
     "profile_value_difference": "Sterownik: {current} · Profil: {profile}",
-    "profile_result_count": "Zapisano nastaw: {count} z {total}.",
+    "profile_result_partial": "Potwierdzone nastawy: {count} z {total}.",
+    "profile_result_none": "Sterownik nie potwierdził żadnej nastawy.",
+    "profile_result_not_sent": "Nie wysłano żadnej nastawy.",
+    "profile_notice_sent": "Sterownik potwierdził wszystkie nastawy: {count}",
     "profile_page_boiler_burner": "Kocioł / Palnik",
     "profile_page_dhw_buffer": "CWU / Bufor",
     "profile_page_dhw": "CWU",
     "profile_page_circuit": "Obieg CO{number}",
+    "profile_page_schedules": "Programy czasowe",
+    "profile_schedule_name": "{circuit} – Program czasowy",
+    "profile_schedules_not_editable": "Programy czasowe edytujesz w menu profilu: „Edytuj programy czasowe”.",
     "profile_updated": "Ostatnia aktualizacja: {date}",
+    "profile_contents_settings": "Nastawy: {count}",
+    "profile_model_warning": "Aktualizacja ze sterownika i z pliku jest niedostępna.",
+    "profile_model_note": "Profil pochodzi ze sterownika {profile_model}, a obecny sterownik to {controller_model}.",
+    "profile_model_send_note": "Integracja sprawdza tylko, czy wartości mieszczą się w zakresie obecnego sterownika. Wyślij nastawy, jeśli pasują do tego kotła.",
+    "profile_contents_schedules": "Programy czasowe: {circuits}",
     "profile_compare_file": "Profil: {saved} · Plik: {incoming}",
     "profile_compare_controller": "Profil: {saved} · Sterownik: {incoming}",
     "profile_value_new": "brak nastawy",
     "profile_table_setting": "Nastawa",
     "profile_table_value": "Wartość",
-    "profile_select_new": "Wybierz nastawy do zapisania",
-    "profile_select_update": "Wybierz nastawy do aktualizacji",
-    "profile_saved_value": "Zapisana wartość: {value}",
+    "profile_select_new": "Nowy profil",
+    "profile_select_update": "Aktualizacja profilu",
+    "profile_import_title": "Import profilu",
     "profile_value_range": "Zakres: {value}",
     "profile_removed_settings": "Nastawy do usunięcia z profilu",
-    "profile_settings_to_save": "Nastawy do zapisania",
+    "profile_added_settings": "Nastawy do dodania do profilu",
     "profile_settings_to_update": "Nastawy do aktualizacji",
     "profile_settings_to_send": "Nastawy do wysłania",
+    "profile_table_controller": "Sterownik: {value}",
+    "profile_table_profile": "Profil: {value}",
     "profile_table_on": "Wł.",
     "profile_table_off": "Wył.",
-    "profile_save_new": "Utwórz profil z nastaw sterownika.",
-    "profile_save_existing": "Utwórz lub aktualizuj profil z nastaw sterownika.",
-    "profile_import_new": "Utwórz profil z pliku.",
-    "profile_import_existing": "Utwórz lub aktualizuj profil z pliku.",
     "profile_matches_controller": "Profil jest zgodny z aktualnymi nastawami sterownika.",
     "profile_matches_file": "Profil jest zgodny z nastawami z pliku.",
-    "profile_no_changes": "Brak nastaw wymagających aktualizacji.",
-    "profile_skip_schedule": "nieobsługiwany harmonogram",
-    "profile_skip_read_only": "parametr tylko do odczytu",
-    "profile_skip_details": "Szczegóły techniczne",
-    "profile_skip_group_schedule": "Harmonogramy ({count}) — obecnie nieobsługiwane.",
-    "profile_skip_group_read_only": "Parametry tylko do odczytu ({count}).",
-    "profile_skip_group_unsupported": "Nieobsługiwane parametry ({count}) — brak obsługi w integracji.",
-    "profile_skip_group_invalid_value": "Nieprawidłowe wartości lub tryby ({count}).",
-    "profile_skip_group_out_of_range": "Wartości poza zakresem ({count}).",
-    "profile_skip_group_duplicate": "Powtórzone nastawy ({count}).",
-    "profile_select_send": "Wybierz nastawy",
-    "profile_edit_title": "Edytuj nastawy",
-    "profile_send_description": "Profil: {name}\n\nZaznacz nastawy do wysłania.{skipped}",
-    "profile_write_description": "Zaznacz nastawy do zapisania w profilu.{skipped}",
-    "profile_edit_description": "Profil: {name}\n\nZmień nastawy zapisane w profilu.{skipped}"
+    "profile_no_changes": "Brak zmian do zapisania.",
+    "profile_notice_created": "Utworzono profil.",
+    "profile_notice_copied": "Utworzono kopię profilu.",
+    "profile_notice_update_other_model": "Nie można zaktualizować profilu „{name}”: pochodzi ze sterownika {profile_model}, a obecny sterownik to {controller_model}.",
+    "profile_notice_count_limit": "Zapisano już 50 profili. Usuń jeden z nich przed dodaniem kolejnego.",
+    "profile_copy_name": "{name} (kopia)",
+    "profile_copy_name_number": "{name} (kopia {number})",
+    "profile_notice_imported": "Zaimportowano profil.",
+    "profile_notice_update": "Zaktualizowano nastawy: {count}",
+    "profile_notice_edit": "Zapisano zmiany w profilu: {summary}.",
+    "profile_edit_changed": "zmienione {count}",
+    "profile_edit_added": "dodane {count}",
+    "profile_edit_removed": "usunięte {count}",
+    "profile_notice_renamed": "Zapisano nazwę i opis.",
+    "profile_notice_schedule_saved": "Zapisano w profilu: {circuit} · {program}.",
+    "profile_notice_deleted": "Usunięto profil „{name}”.",
+    "profile_notice_send_unchanged": "Nastawy profilu są zgodne ze sterownikiem. Nic nie zostało wysłane.",
+    "profile_skip_group_schedule": "Programy czasowe niedostępne w sterowniku ({count})",
+    "profile_skip_group_schedule_incomplete": "Niepełne programy czasowe ({count})",
+    "profile_skip_group_read_only": "Parametry tylko do odczytu ({count})",
+    "profile_skip_group_unsupported": "Parametry nieobsługiwane przez sterownik lub integrację ({count})",
+    "profile_skip_group_invalid_value": "Nieprawidłowe wartości lub tryby ({count})",
+    "profile_skip_group_out_of_range": "Wartości poza zakresem ({count})",
+    "profile_skip_group_invalid_pair": "Sprzeczne wartości min. i maks. ({count})",
+    "profile_invalid_pair_detail": "{low} ({low_value}) nie może być wyższa niż {high} ({high_value}).",
+    "profile_skip_group_duplicate": "Powtórzone nastawy ({count})",
+    "profile_select_send": "Wczytywanie profilu",
+    "profile_edit_title": "Edycja nastaw",
+    "profile_send_description": "Zaznacz nastawy do wysłania. Lista zawiera tylko nastawy, które różnią się od sterownika.",
+    "profile_write_description": "Wpisz nazwę profilu i zaznacz nastawy do zapisania.",
+    "profile_label_name": "Nazwa profilu",
+    "profile_label_description": "Opis",
+    "profile_update_description": "Zaznacz nastawy do aktualizacji w profilu. Lista zawiera tylko nastawy, które różnią się od profilu. Nastawy, których nie ma w profilu, zaznacz, aby je dodać.",
+    "profile_edit_select_description": "Zaznaczone nastawy będą w profilu. Odznacz nastawę, aby ją usunąć, albo zaznacz nową, aby ją dodać. Wartości zmienisz w następnym kroku.",
+    "profile_edit_description": "Sprawdź i zmień wartości nastaw.{schedules}"
   }
 }

@@ -154,6 +154,22 @@ class TranslationTests(unittest.TestCase):
                                 self.assertEqual(strings["selector"]["entity_selection"]["options"][option_id], label)
                                 self.assertEqual(strings["entity"]["number"][translation_key]["name"], name)
 
+    def test_frontend_translations_have_no_markup_tags(self):
+        """Znaczniki odrzucają frontend (INVALID_TAG) i hassfest, a adresy – hassfest."""
+        def strings(node, path):
+            if isinstance(node, dict):
+                for key, value in node.items():
+                    yield from strings(value, f"{path}.{key}")
+            elif isinstance(node, str):
+                yield path, node
+        for language in ('pl', 'en'):
+            raw = json.loads((support.ROOT / f'translations/{language}.json').read_text(encoding='utf-8'))
+            for section, content in raw.items():
+                for path, text in strings(content, section):
+                    with self.subTest(language=language, path=path):
+                        self.assertNotIn('<', text)
+                        self.assertNotIn('://', text)
+
     def test_runtime_names_states_and_shared_errors_use_native_translation_cache(self):
         raw = {language: json.loads((support.ROOT / f'translations/{language}.json').read_text(encoding='utf-8'))
                    for language in ('pl', 'en')}
@@ -196,9 +212,9 @@ class TranslationTests(unittest.TestCase):
             self.assertEqual(localization.translate(hass, 'entity.sensor.fuel_capacity.name'),
                              'Paliwo Pojemność zasobnika')
             self.assertEqual(localization.translate(hass, 'entity.sensor.boiler_power_current.name'),
-                             'Kocioł Moc')
+                             'Kocioł Moc aktualna')
             self.assertEqual(localization.translate(hass, 'entity.sensor.boiler_power_current.name', language='en'),
-                             'Boiler Power')
+                             'Boiler Current power')
             self.assertEqual(localization.translate(hass, 'entity.binary_sensor.devstatus_outdhw.name'),
                              'CWU Pompa')
             self.assertEqual(localization.translate(hass, 'entity.binary_sensor.devstatus_outheater.name', language='en'),
@@ -206,7 +222,7 @@ class TranslationTests(unittest.TestCase):
             self.assertEqual(localization.translate(hass, 'entity.select.ch2_mode.state.active'), 'Aktywny')
             for circuit in (1, 2):
                 self.assertEqual(localization.translate(hass, f'entity.number.weather_stop_temp_ch{circuit}.name'),
-                                 f'CO{circuit} Reg. pogodowy Temp. wył. obwodu')
+                                 f'CO{circuit} Reg. pogodowy Temp. wył. obiegu')
             for circuit in (1, 2, 3):
                 self.assertEqual(localization.profile_page_title(hass, f'ch{circuit}'), f'Obieg CO{circuit}')
             message = localization.translate(hass, 'options.error.profile_invalid_pair')

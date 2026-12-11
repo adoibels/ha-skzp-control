@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 import math
+import re
 from typing import Any
 
 
-
 UNAVAILABLE_TEMPERATURE_RAW_VALUE = 30000.0
+_CLOCK_TIME = re.compile(r"(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]")
 
 DEV_STATUS_MODES: dict[str, str] = {
     "CZU": "standby",
@@ -49,6 +50,17 @@ ALARM_CODES: dict[str, str] = {
 def _normalize_text(raw_value: Any) -> str:
     """Normalizuje wartość tekstową."""
     return str(raw_value).strip() if raw_value is not None else ""
+
+
+def format_controller_time(raw_value: Any) -> str:
+    """Formatuje czas sterownika z postaci GG-MM-SS do GG:MM:SS."""
+    return str(raw_value).replace("-", ":")
+
+
+def read_controller_time(raw_value: Any) -> str | None:
+    """Zwraca czas sterownika, jeżeli odczyt ma format GG:MM:SS."""
+    value = format_controller_time(raw_value)
+    return value if _CLOCK_TIME.fullmatch(value) else None
 
 
 def is_unavailable_temperature(raw_value: Any) -> bool:

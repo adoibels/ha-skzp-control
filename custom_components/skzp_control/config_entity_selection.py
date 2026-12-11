@@ -62,7 +62,7 @@ def build_entity_choices(
         location = entity_location(platform, translation_key or unique_suffix)
         if location is None:
             _LOGGER.debug(
-                "Supported entity missing from ENTITY_LAYOUT: %s:%s",
+                "[SKZP Control] Supported entity missing from ENTITY_LAYOUT: %s:%s",
                 platform,
                 key,
             )

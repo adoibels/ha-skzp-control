@@ -11,6 +11,7 @@ import unittest
 from unittest.mock import AsyncMock, Mock, patch
 
 import support
+from skzp_control.const import ALERT_MARKUP
 from helpers import ProfileFlowFixture, translation_strings
 from skzp_control import profiles
 
@@ -26,7 +27,7 @@ class ProfileFlowTests(ProfileFlowFixture, unittest.IsolatedAsyncioTestCase):
         self.client.data["BoilerTempCmd"] = "6500"
         preview = await self.load_profile(profile_id)
         self.assertEqual(preview["step_id"], "profile_settings")
-        self.assertEqual(preview["description_placeholders"]["form_title"], "Wybierz nastawy")
+        self.assertEqual(preview["description_placeholders"]["form_title"], "Wczytywanie profilu")
         self.assert_translated_screen(preview)
         self.assertEqual(self.defaults(preview)["BoilerTempCmd"], True)
         confirm = await self.flow.async_step_profile_settings(self.selection(["BoilerTempCmd"]))
@@ -41,12 +42,12 @@ class ProfileFlowTests(ProfileFlowFixture, unittest.IsolatedAsyncioTestCase):
         await self.flow._profile_task
         done = await self.flow.async_step_profile_apply()
         self.assertEqual(done["next_step_id"], "profile_result")
+        # Pełny sukces: bez osobnego okna, zielona ramka w menu profilu.
         result = await self.flow.async_step_profile_result()
-        summary = result["description_placeholders"]["summary"]
-        self.assertIn("<p>Zapisano nastaw: 1 z 1.</p>", summary)
-        self.assertIn("<details><summary>Zapisane (1)</summary>", summary)
-        self.assertIn("<li>Kocioł Temp. zadana</li>", summary)
-        self.assertNotIn("Niepotwierdzone", summary)
+        self.assertEqual(result["step_id"], "profile_menu")
+        self.assertEqual(result["description_placeholders"]["notice"],
+                         '<ha-alert alert-type="success">Sterownik potwierdził wszystkie nastawy: 1</ha-alert>\n\n')
+        self.assertIsNone(self.flow._profile_task)
 
     async def test_change_after_preview_requires_new_review(self):
         profile_id = await self.add_profile({"BoilerTempCmd": "6500"})
@@ -62,8 +63,12 @@ class ProfileFlowTests(ProfileFlowFixture, unittest.IsolatedAsyncioTestCase):
                 profile_id = await self.flow._profile_store().add(
                     profiles.create_profile(self.client, "Test", {"BoilerTempCmd": raw}))
                 result = await self.load_profile(profile_id)
-                self.assertEqual(result["step_id"], "profile_unchanged")
-                self.assertEqual(result["data_schema"].schema, {})
+                # Bez osobnego okna: niebieska ramka w menu profilu.
+                self.assertEqual(result["step_id"], "profile_menu")
+                self.assertEqual(result["description_placeholders"]["notice"],
+                                 '<ha-alert alert-type="info">Nastawy profilu są zgodne ze sterownikiem. '
+                                 'Nic nie zostało wysłane.</ha-alert>\n\n')
+                self.assert_translated_screen(result)
                 self.assertIsNone(self.flow._profile_task)
                 self.assertFalse(hasattr(self.flow, "_profile_offered"))
         self.client.send_command.assert_not_called()
@@ -166,6 +171,7 @@ class ProfileFlowTests(ProfileFlowFixture, unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("profile_manage", result["menu_options"])
         result = await self.flow.async_step_profile_import()
         self.assertEqual(result["step_id"], "profile_file")
+        self.assertEqual(result["description_placeholders"], {"heading": "Import profilu"})
         self.client.send_command.assert_not_called()
 
     async def test_menu_options_have_translations_and_handlers(self):
@@ -228,7 +234,7 @@ class ProfileFlowTests(ProfileFlowFixture, unittest.IsolatedAsyncioTestCase):
              {"C027": "4500", "C012": "2", "C020": "0"}),
             ("SKZP-02S", "SKZP-02S_V2.50",
              {"CH1MixTempBase": "4000", "CH1Mode": "Active", "CH1MixActive": "On"},
-             {"CH1MixTempBase": "4500", "CH1Mode": "Timer", "CH1MixActive": "Off"}),
+             {"CH1MixTempBase": "4500", "CH1Mode": "Stop", "CH1MixActive": "Off"}),
         )
         for model, dev_type, current, target in cases:
             with self.subTest(model=model):
@@ -280,14 +286,10 @@ class ProfileFlowTests(ProfileFlowFixture, unittest.IsolatedAsyncioTestCase):
 
     async def test_skipped_save_notes_stay_in_selection_without_extra_success_screen(self):
         self.env["export_parameters"] = lambda *_: ({"C031": "0"}, {"Unknown": "unsupported"})
-        await self.flow.async_step_profile_save_new()
-        result = await self.flow.async_step_profile_name({"name": "Test"})
+        result = await self.flow.async_step_profile_save()
         self.assertEqual(result["step_id"], "profile_settings")
-        self.assertIn("Pominięte parametry:", result["description_placeholders"]["skipped"])
-        confirm = await self.flow.async_step_profile_write_select(self.selection(["C031"]))
-        self.assertEqual(confirm["step_id"], "profile_create_confirm")
-        self.assertFalse(await self.flow._profile_store().list())
-        result = await self.flow.async_step_profile_write_commit()
+        self.assertIn('<ha-alert alert-type="info">\n<b>Pominięte parametry</b>', result["description_placeholders"]["skipped"])
+        result = await self.flow.async_step_profile_settings({"name": "Test", **self.selection(["C031"])})
         self.assertEqual(result["step_id"], "profile_menu")
         self.assertNotIn("skipped", result["description_placeholders"])
         self.assertEqual(self.flow._profile["params"], {"C031": "0"})
@@ -300,10 +302,10 @@ class ProfileFlowTests(ProfileFlowFixture, unittest.IsolatedAsyncioTestCase):
                          ["profile_save", "profile_import", "profile_manage", "init"])
         result = await self.pick_profile(pid)
         self.assertEqual(result["menu_options"], [
-            "profile_load", "profile_rename", "profile_edit_settings", "profile_remove_settings",
-            "profile_export", "profile_delete", "profile_manage"])
-        await self.flow.async_step_profile_save_new()
-        for step in ("profile_name", "profile_file", "profile_rename"):
+            "profile_load", "profile_edit_settings",
+            "profile_update_current", "profile_update_file", "profile_rename", "profile_copy", "profile_export", "profile_delete", "profile_manage"])
+        await self.flow.async_step_profile_save()
+        for step in ("profile_write_select", "profile_file", "profile_rename"):
             result = await getattr(self.flow, "async_step_" + step)()
             self.assertNotIn("action", [key.name for key in result["data_schema"].schema])
         await self.load_profile(pid)
@@ -340,7 +342,7 @@ class ProfileFlowTests(ProfileFlowFixture, unittest.IsolatedAsyncioTestCase):
             "profiles": "← Wróć"})
         self.assertEqual(list(menu["menu_options"]), ["profile_pick_0", "profile_pick_1", "profiles"])
         self.assertEqual(menu["description_placeholders"], {
-            "profile_description_0": "Opis letni", "profile_description_1": "Opis zimowy"})
+            "profile_description_0": "Opis letni", "profile_description_1": "Opis zimowy", "notice": ""})
         for index, pid in enumerate((second, first)):
             result = await getattr(self.flow, f"async_step_profile_pick_{index}")()
             self.assertEqual(self.flow._profile_id, pid)
@@ -350,18 +352,6 @@ class ProfileFlowTests(ProfileFlowFixture, unittest.IsolatedAsyncioTestCase):
         menu = await self.flow.async_step_profile_manage()
         self.assertEqual(list(menu["menu_options"].values()), ["Alfa", "lato", "← Wróć"])
         self.assertEqual(menu["description_placeholders"]["profile_description_0"], "Opis zimowy")
-        for source in ("controller", "file"):
-            with self.subTest(source=source):
-                if source == "controller":
-                    menu = await self.flow.async_step_profile_save_update()
-                else:
-                    self.env["_read_upload"] = lambda *_: profiles.create_profile(self.client, "Plik", {"C031": "0"})
-                    await self.flow.async_step_profile_import_update()
-                    menu = await self.flow.async_step_profile_file({"file": "id"})
-                self.assertEqual(list(menu["menu_options"].values())[:2], ["Alfa", "lato"])
-                self.assertEqual(list(menu["menu_options"].values())[-1], "← Wróć")
-                await self.flow.async_step_profile_pick_0()
-                self.assertEqual(self.flow._profile_target_id, first)
         result = await self.flow.async_step_profiles()
         self.assertEqual(result["step_id"], "profiles")
         await self.flow._profile_store().delete(first)
@@ -377,8 +367,8 @@ class ProfileFlowTests(ProfileFlowFixture, unittest.IsolatedAsyncioTestCase):
         menu = await self.flow.async_step_profile_menu()
         self.assertEqual(menu["description_placeholders"]["name"], "Zima")
         self.assertIn("Drugi wiersz", menu["description_placeholders"]["description"])
-        for language, expected in (("pl", "Zarządzaj profilem"),
-                                   ("en", "Manage profile")):
+        for language, expected in (("pl", "Zarządzanie profilem"),
+                                   ("en", "Managing profile")):
             strings = translation_strings(language)
             step = strings["options"]["step"]["profile_menu"]
             # HA renderuje nagłówek menu bez description_placeholders.
@@ -422,12 +412,16 @@ class ProfileFlowTests(ProfileFlowFixture, unittest.IsolatedAsyncioTestCase):
         self.client.send_command.assert_not_called()
 
     async def test_missing_required_fields_report_errors(self):
-        await self.flow.async_step_profile_save_new()
-        result = await self.flow.async_step_profile_name({})
+        await self.flow.async_step_profile_save()
+        result = await self.flow.async_step_profile_settings(self.selection(["C031"]))
+        self.assertEqual(result["step_id"], "profile_settings")
         self.assertEqual(result["errors"]["base"], "profile_invalid_name")
+        self.assertTrue(self.defaults(result)["C031"])
+        self.assertFalse(await self.flow._profile_store().list())
+        # Bez pliku formularz wraca do menu, z którego go otwarto.
         await self.flow.async_step_profile_import_new()
         result = await self.flow.async_step_profile_file({})
-        self.assertEqual(result["errors"]["base"], "profile_file_required")
+        self.assertEqual(result["step_id"], "profiles")
         await self.add_profile({"C031": "1"})
         result = await self.flow.async_step_profile_manage()
         self.assertEqual(result["type"], "menu")
@@ -435,7 +429,7 @@ class ProfileFlowTests(ProfileFlowFixture, unittest.IsolatedAsyncioTestCase):
     async def test_empty_notes_hidden_and_download_html_escaped(self):
         result = await self.save_profile({"name": "Test"})
         self.assertEqual(result["step_id"], "profile_menu")
-        self.assertIn("Pominięte parametry:", self.flow._profile_notes({"Unknown": "unsupported"}))
+        self.assertIn('<ha-alert alert-type="info">\n<b>Pominięte parametry</b>', self.flow._profile_notes({"Unknown": "unsupported"}))
         self.flow._profile_url = '/api/test?authSig=abc&test="x"'
         result = await self.flow.async_step_profile_download()
         self.assertIn('href="/api/test?authSig=abc&amp;test=&quot;x&quot;"',
@@ -462,7 +456,7 @@ class ProfileFlowTests(ProfileFlowFixture, unittest.IsolatedAsyncioTestCase):
         result = await self.load_profile(pid)
         self.assertEqual(result["errors"]["base"], "profile_offline")
         self.assertEqual(set(result["description_placeholders"]),
-                         {"name", "skipped", "form_title", "form_description"})
+                         {"profile", "skipped", "form_title", "form_heading", "form_description", "pair"})
         self.assert_translated_screen(result)
 
     async def test_cancel_flow_stops_task_and_clears_lock(self):
@@ -496,7 +490,9 @@ class ProfileFlowTests(ProfileFlowFixture, unittest.IsolatedAsyncioTestCase):
                 self.assertIn("fallback:1180" if missing else "test:1", logs.output[0])
                 result = await self.flow.async_step_profile_result()
                 self.assertEqual(result["step_id"], "profile_result")
-                self.assertIn("<details>", result["description_placeholders"]["summary"])
+                summary = result["description_placeholders"]["summary"]
+                self.assertTrue(summary.startswith('<ha-alert alert-type="error">'))
+                self.assertIn("<details open><summary>Niewysłane (1)</summary>", summary)
         self.client.send_command.assert_not_called()
 
     def test_upload_cleanup_on_invalid_file(self):
@@ -553,7 +549,7 @@ class ProfileFlowTests(ProfileFlowFixture, unittest.IsolatedAsyncioTestCase):
             with self.subTest(action=action):
                 before = await store.list()
                 with patch.object(store.store, "async_save", AsyncMock(side_effect=OSError("private_error"))):
-                    with self.assertNoLogs(self.env["_LOGGER"], level="DEBUG"):
+                    with self.assertLogs(self.env["_LOGGER"], level="DEBUG") as failure:
                         with self.assertRaises(OSError):
                             if action == "add":
                                 await store.add(record)
@@ -561,9 +557,19 @@ class ProfileFlowTests(ProfileFlowFixture, unittest.IsolatedAsyncioTestCase):
                                 await store.update(pid, updated, before[pid])
                             else:
                                 await store.delete(pid)
+                # Jeden warning bez treści błędu i danych profilu.
+                self.assertEqual(failure.output,
+                                 [f"WARNING:{self.env['_LOGGER'].name}:[SKZP Control] Could not save profiles: OSError."])
                 self.assertEqual(await store.list(), before)
+        disk_full = OSError(28, "No space left on device", "/config/.storage/private_path")
+        with patch.object(store.store, "async_load", AsyncMock(side_effect=disk_full)):
+            with self.assertLogs(self.env["_LOGGER"], level="WARNING") as failure:
+                with self.assertRaises(OSError):
+                    await store.list()
+        self.assertEqual([item.getMessage() for item in failure.records],
+                         ["[SKZP Control] Could not read profiles: No space left on device (error 28)."])
         await store.delete(pid)
-        for index in range(20):
+        for index in range(50):
             await self.flow._profile_store().add(profiles.create_profile(self.client, str(index), {"C031": "1"}))
         with self.assertRaisesRegex(ValueError, "^profile_count_limit$"):
             await self.flow._profile_store().add(profiles.create_profile(self.client, "extra", {"C031": "1"}))
@@ -596,15 +602,16 @@ class ProfileImportFlowSafetyTests(ProfileFlowFixture, unittest.IsolatedAsyncioT
         self.assertEqual(view["step_id"], "profile_import_review")
         self.assertEqual(view["description_placeholders"]["skipped"], "")
         self.assertIn("85 °C", view["description_placeholders"]["settings"])
-        await self.flow.async_step_profile_import_review({"name": "Import"})
-        await self.flow.async_step_profile_write_select(self.selection(["BoilerTempCmd"]))
-        await self.flow.async_step_profile_write_commit()
+        menu = await self.flow.async_step_profile_import_review({"name": "Import"})
+        # Po przeglądzie profil jest zapisany od razu, bez zaznaczania i potwierdzenia.
+        self.assertEqual(menu["step_id"], "profile_menu")
+        self.assertIn("Zaimportowano", menu["description_placeholders"]["notice"])
         pid = self.flow._profile_id
         self.assertEqual((await self.flow._profile_store().list())[pid]["params"], {"BoilerTempCmd": "8500"})
-        view = await self.flow.async_step_profile_edit_settings()
+        view = await self.open_edit_values()
         self.assertIn("Zakres: **40–90 °C**", view["description_placeholders"]["value_boiler_temp_setpoint"])
-        view = await self.flow.async_step_profile_edit_settings({"boiler_burner": {"boiler_temp_setpoint": 90}})
-        self.assertEqual(view["step_id"], "profile_update_confirm")
+        view = await self.flow.async_step_profile_edit_values({"boiler_burner": {"boiler_temp_setpoint": 90}})
+        self.assertEqual(view["step_id"], "profile_edit_confirm")
         await self.flow.async_step_profile_write_commit()
         self.assertEqual((await self.flow._profile_store().list())[pid]["params"]["BoilerTempCmd"], "9000")
         self.assertEqual(self.flow.config_entry.options["boiler_temp_max"], 70)
@@ -612,8 +619,9 @@ class ProfileImportFlowSafetyTests(ProfileFlowFixture, unittest.IsolatedAsyncioT
 
     async def test_warning_requires_explicit_approval_and_is_not_reused(self):
         warning = await self.prepare_warning()
-        self.assertEqual(warning["menu_options"], ["profile_preview", "profile_send_override"])
-        self.assertEqual(warning["description_placeholders"], {"value": "85 °C", "limit": "70 °C"})
+        self.assertEqual(warning["menu_options"], ["profile_send_override", "profile_preview", "profile_menu"])
+        self.assertEqual(warning["description_placeholders"],
+                         {**ALERT_MARKUP, "value": "85 °C", "limit": "70 °C"})
         for language in ("pl", "en"):
             strings = translation_strings(language)
             strings["options"]["step"]["profile_temperature_limit"]["description"].format(**warning["description_placeholders"])
@@ -665,51 +673,98 @@ class ProfileImportFlowSafetyTests(ProfileFlowFixture, unittest.IsolatedAsyncioT
         self.assertIn("CO1 Powrót Temp. min.", notes)
         for language in ("pl", "en"):
             data = translation_strings(language)
-            for reason in ("schedule", "read_only", "unsupported", "invalid_value", "out_of_range", "duplicate"):
+            for reason in ("schedule", "schedule_incomplete", "read_only", "unsupported", "invalid_value", "out_of_range", "duplicate"):
                 data["common"]["profile_skip_group_" + reason].format(count=2)
             self.assertNotIn("Wartości bez zmian", data["options"]["step"]["profile_settings"]["description"])
             self.assertEqual(data["options"]["step"]["profile_result"]["title"],
-                             "Wynik wysyłania nastaw" if language == "pl" else "Settings sending result")
+                             "Wynik wysyłania · {profile}" if language == "pl"
+                             else "Sending result · {profile}")
     async def test_skipped_parameters_have_group_counts_and_escaped_details(self):
         notes = self.flow._profile_notes({"C042": "schedule", "DHWHours": "schedule", "BuFuelCaloric": "read_only",
-            "C987": "unsupported", '<img src="x">': "unsupported", "BoilerTempCmd": "out_of_range"})
-        self.assertIn("Harmonogramy (2)", notes)
+            "C987": "unsupported", '<img src="x">': "unsupported", "BoilerTempCmd": "out_of_range",
+            "C016": "invalid_value"},
+            {"C987": "5", "BoilerTempCmd": "9500", "C016": "<b>", "BuFuelCaloric": "69"})
+        self.assertIn("Programy czasowe niedostępne w sterowniku (2)", notes)
         self.assertIn("Parametry tylko do odczytu (1)", notes)
-        self.assertIn("Nieobsługiwane parametry (2)", notes)
+        self.assertIn("Parametry nieobsługiwane przez sterownik lub integrację (2)", notes)
         self.assertIn("Wartości poza zakresem (1)", notes)
-        summary, details = notes.split("<details>", 1)
-        self.assertNotIn("C987", summary)
-        self.assertIn("C987", details)
-        self.assertIn("Szczegóły techniczne", details)
-        self.assertIn("Paliwo Kaloryczność (BuFuelCaloric)", details)
+        # Każdy powód to osobna zwijana grupa, a powód nie powtarza się przy pozycjach.
+        self.assertEqual(notes.count("<details><summary>"), 5)
+        self.assertEqual(notes.count("</details><details>"), 4)
+        self.assertNotIn("<br>", notes)
+        self.assertNotIn("Szczegóły techniczne", notes)
+        self.assertIn("<li>C987</li>", notes)
+        # Wartość tylko przy złej wartości lub zakresie.
+        self.assertIn("<li>Kocioł Temp. zadana (BoilerTempCmd): 9500</li>", notes)
+        self.assertIn("(C016): &lt;b&gt;</li>", notes)
+        details = notes
+        self.assertIn("<li>Paliwo Kaloryczność (BuFuelCaloric)</li>", details)
+        self.assertIn("CWU – Program czasowy (DHWHours)", details)
         self.assertIn("&lt;img", details)
         self.assertNotIn("<img", notes)
         self.assertNotIn("<details open", notes)
         self.assertEqual(self.flow._profile_notes({}), "")
 
-    async def test_partial_result_is_collapsed_and_error_stays_above_sections(self):
+    async def test_unsupported_parameters_known_from_other_models_have_names(self):
+        notes = self.flow._profile_notes({"C212": "unsupported", "CH2Mode": "unsupported", "C987": "unsupported"})
+        self.assertIn("<li>CO3 Tryb pracy (C212)</li>", notes)
+        self.assertIn("<li>CO2 Tryb pracy (CH2Mode)</li>", notes)
+        self.assertIn("<li>C987</li>", notes)
+
+    async def test_partial_result_opens_problems_and_error_stays_above_sections(self):
         self.flow._profile_result = {"saved": ["BoilerTempCmd"], "failed": ["C031"],
                                      "remaining": ["D200"], "error": "profile_not_confirmed"}
+        self.flow._profile_selected = {"BoilerTempCmd": "7000", "C031": "0", "D200": "1"}
         view = await self.flow.async_step_profile_result()
         summary = view["description_placeholders"]["summary"]
-        self.assertIn("Zapisano nastaw: 1 z 3.", summary)
-        for heading in ("Zapisane (1)", "Niepotwierdzone (1)", "Niewysłane (1)"):
-            self.assertIn("<details><summary>" + heading + "</summary>", summary)
-        before, _ = summary.split("<details>", 1)
-        self.assertIn("Sterownik nie potwierdził", before)
-        self.assertNotIn("<details open", summary)
+        alert, sections = summary.split("</ha-alert>", 1)
+        self.assertEqual(alert, '<ha-alert alert-type="warning">Potwierdzone nastawy: 1 z 3. '
+                                'Sterownik nie potwierdził nastawy, więc wysyłanie zatrzymano.')
+        self.assertIn("<details open><summary>Niepotwierdzone (1)</summary>", sections)
+        self.assertIn("<details open><summary>Niewysłane (1)</summary>", sections)
+        self.assertIn("<details><summary>Potwierdzone (1)</summary>", sections)
+        self.assertLess(sections.index("Niepotwierdzone"), sections.index("Potwierdzone"))
+        self.assertIn("<li>Kocioł Temp. zadana: 70 °C</li>", sections)
+        self.assert_translated_screen(view)
         self.flow._profile_result = {"saved": [], "failed": [], "remaining": ["C031"], "error": "profile_busy"}
         view = await self.flow.async_step_profile_result()
         summary = view["description_placeholders"]["summary"]
-        self.assertNotIn("<summary>Zapisane", summary)
+        self.assertNotIn("<summary>Potwierdzone", summary)
         self.assertNotIn("<summary>Niepotwierdzone", summary)
+        self.assertTrue(summary.startswith(
+            '<ha-alert alert-type="error">Nie wysłano żadnej nastawy. Trwa wysyłanie'))
+
+    async def test_result_frame_never_repeats_or_claims_unsent_confirmation(self):
+        self.flow._profile_selected = {"BoilerTempCmd": "7000", "C031": "0"}
+        cases = (
+            ({"saved": [], "failed": ["C031"], "remaining": ["BoilerTempCmd"],
+              "error": "profile_not_confirmed"},
+             "Sterownik nie potwierdził nastawy, więc wysyłanie zatrzymano."),
+            ({"saved": [], "failed": ["C031"], "remaining": [], "error": "profile_send_failed"},
+             "Sterownik nie potwierdził żadnej nastawy. Wysyłanie przerwano."),
+            ({"saved": [], "failed": [], "remaining": ["C031"], "error": "profile_offline"},
+             "Nie wysłano żadnej nastawy. Brak połączenia lub aktualnych danych ze sterownika."),
+            ({"saved": ["C031"], "failed": [], "remaining": ["BoilerTempCmd"], "error": "profile_cancelled"},
+             "Potwierdzone nastawy: 1 z 2. Wysyłanie anulowano."),
+        )
+        for result, expected in cases:
+            with self.subTest(error=result["error"]):
+                self.flow._profile_result = result
+                view = await self.flow.async_step_profile_result()
+                alert = view["description_placeholders"]["summary"].split("</ha-alert>", 1)[0]
+                self.assertTrue(alert.split(">", 1)[1].startswith(expected), alert)
 
     async def test_file_update_saves_selection_only_after_confirmation_without_commands(self):
         self.flow.config_entry.options["boiler_temp_max"] = 70
         pid = await self.add_profile({"BoilerTempCmd": "6500", "C031": "1"})
         before = deepcopy((await self.flow._profile_store().list())[pid])
         self.env["_read_upload"] = lambda *_: profiles.create_profile(self.client, "Plik", {"BoilerTempCmd": "8500", "C031": "0"})
-        await self.flow.async_step_profile_import_update()
+        await self.pick_profile(pid)
+        result = await self.flow.async_step_profile_update_file()
+        # Aktualizacja zmienia otwarty profil, więc tytuł nie mówi o imporcie.
+        self.assertEqual(result["description_placeholders"], {"heading": "Aktualizacja profilu · Test"})
+        self.assertEqual((await self.flow.async_step_profile_file({}))["step_id"], "profile_menu")
+        await self.flow.async_step_profile_update_file()
         await self.flow.async_step_profile_file({"file": "id"})
         await self.flow._profile_update_target(pid)
         result = await self.flow.async_step_profile_write_select(self.selection(["BoilerTempCmd"]))
@@ -726,12 +781,13 @@ class ProfileImportFlowSafetyTests(ProfileFlowFixture, unittest.IsolatedAsyncioT
         pid = await self.add_profile({"BoilerTempCmd": "6500"})
         before = deepcopy((await self.flow._profile_store().list())[pid])
         self.env["_read_upload"] = lambda *_: profiles.create_profile(self.client, "Plik", {"BoilerTempCmd": "7000"})
-        await self.flow.async_step_profile_import_update()
+        await self.pick_profile(pid)
+        await self.flow.async_step_profile_update_file()
         await self.flow.async_step_profile_file({"file": "id"})
         await self.flow._profile_update_target(pid)
         result = await self.flow.async_step_profile_write_select(self.selection(["BoilerTempCmd"]))
         self.assertEqual(result["step_id"], "profile_update_confirm")
         view = await self.flow.async_step_profile_write_cancel()
-        self.assertEqual(view["step_id"], "profiles")
+        self.assertEqual(view["step_id"], "profile_menu")
         self.assertEqual((await self.flow._profile_store().list())[pid], before)
         self.client.send_command.assert_not_called()

@@ -34,9 +34,22 @@ class AdvancedOptionsTests(unittest.TestCase):
             "reconnect_delay": (5.0, 1.0, 30.0, 1, "s"),
         }
         defaults = self.flow._default_advanced_options()
-        schema = self.flow._build_advanced_settings_schema(defaults).schema
-        self.assertEqual([field.name for field in schema],
-                         [*expected, "notify_connection_lost", "notify_connection_restored"])
+        sections = self.flow._build_advanced_settings_schema(defaults).schema
+        layout = {key.name: ([field.name for field in value[0].schema], value[1])
+                  for key, value in sections.items()}
+        self.assertEqual(layout, {
+            "control": (["boiler_temp_max", "number_send_delay"], {"collapsed": False}),
+            "command_confirmation": (["command_confirm_timeout", "command_retry_count",
+                                      "command_retry_delay"], {"collapsed": True}),
+            "connection": (["no_data_timeout", "reconnect_delay", "panel_connection_indicator"],
+                           {"collapsed": True}),
+            "notifications": (["notify_connection_lost", "notify_connection_restored",
+                               "clock_issue"], {"collapsed": False}),
+        })
+        schema = {field: selector for value in sections.values()
+                  for field, selector in value[0].schema.items()}
+        # Każde ustawienie występuje w dokładnie jednej sekcji.
+        self.assertEqual(sorted(field.name for field in schema), sorted(defaults))
         for field, selector in schema.items():
             if field.name in expected:
                 default, low, high, step, unit = expected[field.name]
@@ -62,12 +75,14 @@ class AdvancedOptionsTests(unittest.TestCase):
                             "number_send_delay": "2.5", "command_retry_delay": -4,
                             "command_confirm_timeout": 100, "no_data_timeout": 1,
                             "reconnect_delay": 100, "notify_connection_lost": False,
-                            "notify_connection_restored": "false", "unknown": 7})
+                            "notify_connection_restored": "false", "clock_issue": True,
+                            "panel_connection_indicator": 1, "unknown": 7})
         self.assertEqual(result, dict(boiler_temp_max=90, command_retry_count=2,
                          number_send_delay=2.5, command_retry_delay=0.0,
                          command_confirm_timeout=30.0, no_data_timeout=10.0,
                          reconnect_delay=30.0, notify_connection_lost=False,
-                         notify_connection_restored=False))
+                         notify_connection_restored=False, clock_issue=True,
+                         panel_connection_indicator=False))
         self.assertIs(type(result["boiler_temp_max"]), int)
         self.assertIs(type(result["number_send_delay"]), float)
 
@@ -86,13 +101,14 @@ class FlowTests(unittest.IsolatedAsyncioTestCase):
         self.choices = [entity_layout.EntityChoice(
             platform="sensor", key="K", unique_suffix="k", page="ch1",
             section=entity_layout.SECTION_SENSORS, field="sample", order=(0, 0))]
-        self.entry = SimpleNamespace(entry_id="entry", data={"host": "controller", "port": 80,
-                                     "device_model": "SKZP-05S"}, options={})
+        self.entry = SimpleNamespace(entry_id="entry", title="SKZP-05S (controller)",
+                                     data={"host": "controller", "port": 80,
+                                           "device_model": "SKZP-05S"}, options={})
 
     def create_flow(self, options=False, initialized=True):
         cls = self.module.SkzpOptionsFlow if options else self.module.SkzpConfigFlow
         flow = cls()
-        flow.hass = SimpleNamespace(data={})
+        flow.hass = SimpleNamespace(data={}, config=SimpleNamespace(language="pl"))
         flow.config_entry = self.entry
         if initialized:
             flow._choices = self.choices
@@ -159,10 +175,14 @@ class FlowTests(unittest.IsolatedAsyncioTestCase):
                 else:
                     flow._recommended_disabled = set(flow._disabled_entities)
                     main = await flow.async_step_advanced()
-                expected = ["entities", "profiles", "settings", "finish"] if options else ["entities", "settings", "finish"]
+                expected = (
+                    ["entities", "profiles", "schedule_select", "settings", "finish"]
+                    if options else ["entities", "settings", "finish"]
+                )
                 self.assertEqual(main["step_id"], "init")
                 self.assertEqual(main["menu_options"], expected)
-                self.assertFalse(main.get("description_placeholders"))
+                self.assertEqual(main["description_placeholders"],
+                                 {"controller": "SKZP-05S · controller:80", "firmware": ""})
                 menu = await flow.async_step_entities()
                 self.assertEqual(menu["menu_options"],
                                  ["ch1", "select_all", "deselect_all", "restore_recommended", "init"])
@@ -239,12 +259,19 @@ class FlowTests(unittest.IsolatedAsyncioTestCase):
             flow = self.create_flow(options)
             shown = await flow.async_step_settings()
             self.assertEqual(shown["step_id"], "settings")
-            self.assertEqual(len(shown["data_schema"].schema), 9)
+            self.assertEqual(len(shown["data_schema"].schema), 4)
             flow._advanced_options["notify_connection_lost"] = False
             result = await flow.async_step_settings({"boiler_temp_max": 90})
             self.assertEqual(result["step_id"], "init")
             self.assertEqual(flow._advanced_options["boiler_temp_max"], 90)
             self.assertIs(flow._advanced_options["notify_connection_lost"], False)
+            # HA zwraca pola pogrupowane w sekcje; zapis pozostaje płaski.
+            await flow.async_step_settings({"control": {"number_send_delay": 2.5},
+                                            "connection": {"panel_connection_indicator": True}})
+            self.assertEqual(flow._advanced_options["number_send_delay"], 2.5)
+            self.assertIs(flow._advanced_options["panel_connection_indicator"], True)
+            self.assertEqual(flow._advanced_options["boiler_temp_max"], 90)
+            self.assertNotIn("control", flow._advanced_options)
 
     async def test_config_requires_device_for_page_and_settings(self):
         for step in ("init", "entities", "advanced", "ch1", "settings"):
@@ -280,10 +307,15 @@ class FlowTests(unittest.IsolatedAsyncioTestCase):
                     self.assertEqual(result["step_id"], "selection_method")
                     self.assertEqual(result["menu_options"], ["quick", "advanced"])
                     placeholders = result["description_placeholders"]
-                    firmware = "  \n" + strings["common"]["firmware_version"].format(version=version)
-                    self.assertEqual(placeholders, {"model": "SKZP-05S", "firmware": firmware})
+                    firmware = "<br>" + strings["common"]["firmware_version"].format(version=version)
+                    self.assertEqual(placeholders, {**self.env["ALERT_MARKUP"],
+                                                    "controller": "SKZP-05S · controller:80",
+                                                    "firmware": firmware})
                     description = strings["config"]["step"]["selection_method"]["description"].format(**placeholders)
-                    self.assertIn("SKZP-05S.", description)
+                    self.assertTrue(description.startswith(
+                        '<ha-alert alert-type="success">'
+                        + ("Wykryto sterownik" if language == "pl" else "Detected controller")
+                        + " SKZP-05S · controller:80" + firmware + "</ha-alert>\n\n"))
                     self.assertNotIn("2026-10-04", description)
                     self.assertTrue(description.endswith("Wybierz sposób konfiguracji." if language == "pl"
                                                          else "Choose a setup method."))
@@ -292,14 +324,46 @@ class FlowTests(unittest.IsolatedAsyncioTestCase):
                     self.assertEqual(flow._connection_data,
                                      {"host": "controller", "port": 80, "device_model": "SKZP-05S"})
 
+    async def test_main_menu_header_names_controller_in_both_flows(self):
+        self.env["translate"] = localization.translate
+        expected = {"pl": "Sterownik SKZP-05S · {address}  \nWersja oprogramowania: 5.71",
+                    "en": "Controller SKZP-05S · {address}  \nFirmware version: 5.71"}
+        for options in (False, True):
+            for language in ("pl", "en"):
+                for host, address, firmware in (
+                    ("192.168.1.147", "192.168.1.147:80", "5.71"),
+                    ("fd00::5", "[fd00::5]:80", "5.71"),
+                    ("192.168.1.147", "192.168.1.147:80", None),
+                ):
+                    with self.subTest(options=options, language=language, host=host, firmware=firmware):
+                        strings = translation_strings(language)
+                        cache = {"component.skzp_control.common.firmware_version":
+                                 strings["common"]["firmware_version"]}
+                        self.entry.data["host"] = host
+                        flow = self.create_flow(options)
+                        flow.hass.config = SimpleNamespace(language=language)
+                        if options:
+                            flow._firmware = firmware
+                        else:
+                            flow._device_firmware = firmware
+                        with patch.object(localization, "async_get_cached_translations", return_value=cache):
+                            main = await flow.async_step_init()
+                        text = strings["options" if options else "config"]["step"]["init"]["description"]
+                        description = text.format(**main["description_placeholders"])
+                        wanted = expected[language].format(address=address)
+                        if firmware is None:
+                            wanted = wanted.split("  \n")[0]
+                        self.assertEqual(description, wanted)
+
     async def test_technix_uses_display_name_and_offers_profiles(self):
         flow = self.create_flow()
         flow._device_model = "SKZP-05T"
         flow._connection_data["device_model"] = "SKZP-05T"
         selection = await flow.async_step_selection_method()
-        self.assertEqual(selection["description_placeholders"]["model"], "SKZP-05 Technix")
+        self.assertEqual(selection["description_placeholders"]["controller"],
+                         "SKZP-05 Technix · controller:80")
         entry = await flow.async_step_finish()
-        self.assertEqual(entry["title"], "SKZP-05 Technix (controller)")
+        self.assertEqual(entry["title"], "SKZP-05 Technix (controller:80)")
         self.assertEqual(entry["data"]["device_model"], "SKZP-05T")
 
         options = self.create_flow(options=True, initialized=False)
@@ -308,7 +372,12 @@ class FlowTests(unittest.IsolatedAsyncioTestCase):
         ))
         self.env["build_entity_choices"] = Mock(return_value=self.choices)
         menu = await options.async_step_init()
-        self.assertEqual(menu["menu_options"], ["entities", "profiles", "settings", "finish"])
+        self.assertEqual(
+            menu["menu_options"], ["entities", "profiles", "schedule_select", "settings", "finish"]
+        )
+        self.assertEqual(menu["description_placeholders"],
+                         {"controller": "SKZP-05 Technix · controller:80",
+                          "firmware": "  \ncommon.firmware_version:{'version': '7.05'}"})
 
     async def test_options_direct_steps_load_state_once(self):
         for step in ("ch1", "settings", "select_all", "deselect_all"):
@@ -484,6 +553,17 @@ class FlowTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(flow._disabled_entities, {"sensor:K"})
         self.assertIsNot(flow._disabled_entities, flow._recommended_disabled)
 
+    def test_reconfigure_keeps_title_set_by_user(self):
+        title = self.env["_reconfigured_title"]
+        for current, expected in (
+            ("SKZP-05S (controller)", "SKZP-05PW (new:50001)"),
+            ("SKZP-05S (controller:80)", "SKZP-05PW (new:50001)"),
+            ("Kotłownia", "Kotłownia"),
+        ):
+            with self.subTest(current=current):
+                entry = SimpleNamespace(title=current, data=self.entry.data)
+                self.assertEqual(title(entry, "SKZP-05PW", "new", 50001), expected)
+
     async def test_connection_forms_and_unchanged_reconfigure(self):
         flow = self.create_flow()
         flow._get_reconfigure_entry = Mock(return_value=self.entry)
@@ -506,14 +586,69 @@ class FlowTests(unittest.IsolatedAsyncioTestCase):
         await flow.async_step_reconfigure({"host": "controller", "port": "80"})
         read.assert_not_awaited()
         self.assertFalse(flow.async_update_reload_and_abort.call_args.kwargs["reload_even_if_entry_is_unchanged"])
+        self.assertEqual(flow.async_update_reload_and_abort.call_args.kwargs["title"], "SKZP-05S (controller:80)")
+        self.assertEqual(flow.async_update_reload_and_abort.call_args.kwargs["reason"],
+                         "reconfigure_unchanged")
         for language in ("pl", "en"):
             strings = translation_strings(language)["config"]
             user = strings["step"]["user"]
             self.assertEqual(user["data_description"], strings["step"]["reconfigure"]["data_description"])
             self.assertNotIn("192.168.1.100", str(user))
             self.assertEqual(strings["error"]["invalid_host"],
-                             "Wprowadź poprawny adres IP lub nazwę hosta." if language == "pl"
+                             "Wpisz poprawny adres IP lub nazwę hosta." if language == "pl"
                              else "Enter a valid IP address or hostname.")
+
+    async def test_reconfigure_uses_integration_messages(self):
+        flow = self.create_flow()
+        flow._get_reconfigure_entry = Mock(return_value=self.entry)
+        flow._async_abort_entries_match = Mock()
+        flow.async_update_reload_and_abort = Mock(return_value={"type": "abort"})
+        self.env["_async_get_device_model"] = AsyncMock(return_value="SKZP-05S")
+        await flow.async_step_reconfigure({"host": "192.168.1.60", "port": "8899"})
+        self.assertEqual(flow.async_update_reload_and_abort.call_args.kwargs["reason"],
+                         "reconfigure_successful")
+        for language, unchanged in (
+            ("pl", "Adres IP i port TCP się nie zmieniły."),
+            ("en", "The IP address and TCP port have not changed."),
+        ):
+            abort = translation_strings(language)["config"]["abort"]
+            self.assertEqual(abort["reconfigure_unchanged"], unchanged)
+            self.assertIn("reconfigure_successful", abort)
+
+    def test_setup_and_options_settings_have_the_same_field_texts(self):
+        fields = list(self.module._default_advanced_options())
+        for language in ("pl", "en"):
+            strings = translation_strings(language)
+            setup = strings["config"]["step"]["settings"]
+            options = strings["options"]["step"]["settings"]
+            layout = self.module._SETTINGS_SECTIONS
+            with self.subTest(language=language):
+                self.assertEqual(setup, options)
+                self.assertNotIn("data", setup)
+                self.assertEqual(list(setup["sections"]), [name for name, _, _ in layout])
+                for name, _collapsed, keys in layout:
+                    texts = setup["sections"][name]
+                    self.assertTrue(texts["name"])
+                    self.assertEqual(list(texts["data"]), list(keys))
+                    self.assertEqual(list(texts["data_description"]), list(keys))
+                self.assertEqual(sorted(key for _, _, keys in layout for key in keys), sorted(fields))
+
+    def test_reduced_setpoint_name_differs_from_mixer_reduction(self):
+        strings = translation_strings("pl")
+        self.assertEqual(strings["entity"]["sensor"]["boiler_reduced_setpoint"]["name"],
+                         "Kocioł " + strings["selector"]["entity_selection"]["options"]["boiler_reduced_setpoint"])
+        self.assertNotIn("się", strings["selector"]["schedule_range"]["fields"]["end"]["description"])
+
+    def test_connection_texts_point_to_tcp_server_mode(self):
+        for language, mode in (("pl", "w trybie serwera TCP"), ("en", "TCP server mode")):
+            strings = translation_strings(language)["config"]
+            with self.subTest(language=language):
+                self.assertIn("({guide_url})", strings["step"]["user"]["description"])
+                self.assertIn(mode, strings["step"]["user"]["description"])
+                self.assertIn(mode, strings["error"]["cannot_connect"])
+                self.assertIn(mode, strings["error"]["cannot_read_device"])
+                self.assertNotIn("TCP server.", strings["error"]["cannot_read_device"]
+                                 if language == "pl" else "")
 
     def test_host_format_accepts_ip_addresses_and_dns_names(self):
         valid = (

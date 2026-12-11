@@ -959,6 +959,7 @@ class SkzpNumber(PendingChangeMixin, RestoreNumber):
                 return
 
             self._restore_controller_value(previous_value)
+            _LOGGER.warning("[SKZP Control] %s:%s — Change not confirmed: %s = %s.", self._client.host, self._client.port, self._client.translate(f'entity.number.{self._attr_translation_key}.name', language='en', **self._attr_translation_placeholders), self._format_value(value))
             raise HomeAssistantError(
                 translation_domain=DOMAIN,
                 translation_key="command_not_confirmed",

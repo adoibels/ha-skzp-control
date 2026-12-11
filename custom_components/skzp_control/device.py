@@ -9,6 +9,7 @@ from homeassistant.helpers.device_registry import DeviceInfo
 
 from .const import DOMAIN
 from .parameter_resolver import resolve_parameter_write_key
+from .schedules import SCHEDULE_KEYS
 
 if TYPE_CHECKING:
     from .coordinator import SkzpCoordinator
@@ -103,6 +104,24 @@ def device_model_label(model: str) -> str:
     return "SKZP-05 Technix" if model == SKZP05T_MODEL else model
 
 
+def format_address(host: Any, port: Any) -> str:
+    """Zapisuje adres sterownika jako host:port, adres IPv6 w nawiasach."""
+    host = str(host or "").strip()
+    return f"[{host}]:{port}" if ":" in host else f"{host}:{port}"
+
+
+def entry_title(model: str, host: Any, port: Any) -> str:
+    """Zwraca automatyczny tytuł wpisu integracji."""
+    return f"{device_model_label(model)} ({format_address(host, port)})"
+
+
+def legacy_entry_titles(host: Any) -> set[str]:
+    """Zwraca automatyczne tytuły wpisu sprzed dodania portu."""
+    host = str(host or "").strip()
+    models = (*SUPPORTED_DEVICE_MODELS, DEFAULT_DEVICE_MODEL)
+    return {f"{device_model_label(model)} ({host})" for model in models}
+
+
 def detect_firmware_version(dev_type: Any, *, include_date: bool = True) -> str | None:
     """Zwraca wersję oprogramowania z DevType, opcjonalnie z datą."""
     match = _FIRMWARE_RE.search(str(dev_type))
@@ -181,10 +200,11 @@ def get_technix_write_keys(dev_type: Any) -> frozenset[str]:
     for description in (*SELECT_DESCRIPTIONS, *SWITCH_DESCRIPTIONS):
         keys_by_entity.setdefault(description.unique_suffix, description.data_key)
 
+    # Firmware 7.xx przyjmuje programy czasowe tak samo jak SKZP-05.
     write_keys = frozenset(
         resolve_parameter_write_key({}, keys_by_entity[name])
         for name in _TECHNIX_WRITABLE_ENTITIES
-    )
+    ) | SCHEDULE_KEYS
     if supports_buffer_setting_writes(dev_type):
         return write_keys | BUFFER_CONTROL_KEYS
     return write_keys
@@ -194,15 +214,17 @@ def build_device_info(client: SkzpCoordinator) -> DeviceInfo:
     """Zwraca informacje o urządzeniu dla encji."""
     dev_type = client.data.get("DevType", DEFAULT_DEVICE_MODEL)
     model = detect_device_model(dev_type)
-    displayed_model = device_model_label(model)
+    model_label = device_model_label(model)
+    displayed_model = model_label
     if model != SKZP05T_MODEL:
-        displayed_model = client.translate("common.controller_name", model=displayed_model)
+        displayed_model = client.translate("common.controller_name", model=model_label)
 
     firmware_version = detect_firmware_version(dev_type)
     return DeviceInfo(
         identifiers={(DOMAIN, client.entry_id)},
         name=displayed_model,
         manufacturer="Timel",
-        model=displayed_model,
+        # Model nie zależy od języka i nie powtarza słowa z nazwy urządzenia.
+        model=model_label,
         **({"sw_version": firmware_version} if firmware_version else {}),
     )

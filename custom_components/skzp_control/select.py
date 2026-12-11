@@ -63,6 +63,12 @@ DHWC_MODES = CH_MODES_TEXT = {
     "timer": "Timer",
 }
 
+# CO1 w SKZP-02/04: sterownik wysyła i przyjmuje przez sieć tylko Stop i Active.
+CH1_MODES_TEXT = {
+    "off": "Stop",
+    "active": "Active",
+}
+
 CH_MODES_NUMERIC = {
     "off": "0",
     "active": "1",
@@ -159,7 +165,7 @@ SELECT_DESCRIPTIONS = [
         "ch1_mode",
         "CH1Mode",
         "mdi:pump",
-        CH_MODES_TEXT,
+        CH1_MODES_TEXT,
     ),
     ModeSelectDescription(
         "ch2_mode",
@@ -399,6 +405,7 @@ class SkzpModeSelect(PendingChangeMixin, SelectEntity):
                 return
 
             self._restore_controller_option(previous_option)
+            _LOGGER.warning("[SKZP Control] %s:%s — Change not confirmed: %s = %s.", self._client.host, self._client.port, self._client.translate(f'entity.select.{self._attr_translation_key}.name', language='en', **self._attr_translation_placeholders), self._client.translate(f'entity.select.{self._attr_translation_key}.state.{option}', language='en'))
             raise HomeAssistantError(
                 translation_domain=DOMAIN,
                 translation_key="command_not_confirmed",

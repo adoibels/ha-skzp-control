@@ -80,6 +80,20 @@ class ProtocolTests(unittest.TestCase):
         client.platform_device_type = new
         self.assertFalse(client.requires_platform_reload)
 
+    def test_firmware_update_uses_older_registry_lookup_before_ha_2026_8(self):
+        client = SkzpCoordinator(SimpleNamespace(), 'host', 1, 'entry', {})
+        # Rejestr sprzed HA 2026.8 nie ma async_get_device_by_identifier.
+        registry = Mock(spec=['async_get_device', 'async_update_device'])
+        registry.async_get_device.return_value = SimpleNamespace(
+            id='device', sw_version='5.65 (2025-06-17)')
+        with patch('skzp_control.coordinator.dr.async_get', return_value=registry,
+                   create=True):
+            client._update_device_firmware({'DevType': 'SKZP-05S_V5.71_2026-10-04'})
+        registry.async_get_device.assert_called_once_with(
+            identifiers={('skzp_control', 'entry')})
+        registry.async_update_device.assert_called_once_with(
+            'device', sw_version='5.71 (2026-10-04)')
+
     def test_firmware_update_waits_for_device_registration(self):
         client = SkzpCoordinator(SimpleNamespace(), 'host', 1, 'entry', {})
         fields = {'DevType': 'SKZP-05S_V5.71_2026-10-04'}
@@ -143,6 +157,29 @@ class TransportTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(cm.exception.key,'command_send_timeout')
         self.assertTrue(w.aborted); self.assertFalse(c.connected)
         self.assertFalse(c._command_lock.locked())
+    async def test_send_failure_keeps_english_details_out_of_message(self):
+        w = Writer(fail_at=1); c = make_client(w, True)
+        with self.assertLogs('skzp_control.coordinator', level='DEBUG'), \
+                self.assertRaises(support.HAError) as cm:
+            await c.send_command({'x': 1})
+        self.assertEqual(cm.exception.key, 'command_send_failed')
+        self.assertNotIn('translation_placeholders', cm.exception.kwargs)
+    async def test_send_failure_warns_without_reporting_restored_communication(self):
+        w = Writer(fail_at=1); c = make_client(w, True)
+        with self.assertLogs('skzp_control.coordinator', level='DEBUG') as logs, \
+                self.assertRaises(support.HAError):
+            await c.send_command({'x': 1})
+        self.assertIn('WARNING', logs.output[0])
+        self.assertIn('Error sending command', logs.output[0])
+        self.assertFalse(c._connection_issue_logged)
+        c._last_data_received = 0
+        with self.assertNoLogs('skzp_control.coordinator', level='INFO'):
+            c._mark_data_received()
+        # Przerwa w odbiorze dalej kończy się wpisem o przywróceniu.
+        c._log_connection_issue('No data.')
+        with self.assertLogs('skzp_control.coordinator', level='INFO') as logs:
+            c._mark_data_received()
+        self.assertIn('Communication restored', logs.output[0])
     async def test_cancel_write(self):
         w = Writer(stall=True); c = make_client(w)
         task = asyncio.create_task(c.send_command({'x':1})); await w.started.wait(); task.cancel()
@@ -403,5 +440,56 @@ class WatchdogTests(unittest.IsolatedAsyncioTestCase):
             client._mark_data_received()
             self.assertEqual(notify.call_count, 2)
         await client.disconnect()
+
+
+class NotificationTextTests(unittest.TestCase):
+    def test_connection_lost_text_explains_reconnect_and_keeps_unit_together(self):
+        for language, hint in (("pl", "Integracja próbuje połączyć się ponownie."),
+                               ("en", "The integration keeps trying to reconnect.")):
+            strings = json.loads((support.ROOT / "translations" / f"{language}.json")
+                                 .read_text(encoding="utf-8"))["common"]
+            with self.subTest(language=language):
+                message = strings["connection_lost_message"]
+                self.assertIn("{seconds}\u00a0s.", message)
+                self.assertIn(hint, message)
+                message.format(host="192.168.1.50", port=8899, seconds=30)
+
+    def test_every_log_entry_starts_with_integration_prefix(self):
+        import ast
+        for path in sorted(support.ROOT.rglob("*.py")):
+            for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+                if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
+                        and isinstance(node.func.value, ast.Name) and node.func.value.id == "_LOGGER"):
+                    continue
+                args = node.args[1:] if node.func.attr == "log" else node.args
+                first = args[0]
+                while isinstance(first, ast.BinOp):
+                    first = first.left
+                with self.subTest(file=path.name, line=node.lineno):
+                    self.assertIsInstance(first, ast.Constant)
+                    if first.value.startswith("%s"):
+                        # Klient i parser ramek dostają gotowy przedrostek z hostem.
+                        self.assertEqual(ast.unparse(args[1]), "self._log_context")
+                    else:
+                        self.assertTrue(first.value.startswith("[SKZP Control] "), first.value)
+
+    def test_options_errors_match_exception_wording(self):
+        for language in ("pl", "en"):
+            strings = json.loads((support.ROOT / "translations" / f"{language}.json")
+                                 .read_text(encoding="utf-8"))
+            errors, exceptions = strings["options"]["error"], strings["exceptions"]
+            with self.subTest(language=language):
+                self.assertIn(errors["profile_offline"], exceptions["not_connected"]["message"])
+                self.assertTrue(errors["schedule_busy"].endswith(
+                    exceptions["missing_command_credentials"]["message"].rsplit(". ", 1)[1]))
+
+    def test_exception_messages_have_no_raw_error_and_keep_units_together(self):
+        for language in ("pl", "en"):
+            exceptions = json.loads((support.ROOT / "translations" / f"{language}.json")
+                                    .read_text(encoding="utf-8"))["exceptions"]
+            with self.subTest(language=language):
+                self.assertNotIn("{error}", exceptions["command_send_failed"]["message"])
+                self.assertIn("{fields}", exceptions["missing_command_credentials"]["message"])
+                self.assertIn("{seconds}\u00a0s", exceptions["initial_data_timeout"]["message"])
 
 if __name__=='__main__': unittest.main()
