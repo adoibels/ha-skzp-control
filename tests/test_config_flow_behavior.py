@@ -792,6 +792,13 @@ class SetupParserTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(data["BoilerTempAct"], "712")
                 self.assertNotIn("CH1RoomTempCom", data)
 
+    async def test_detects_device_after_a_truncated_frame(self):
+        valid = b'{"FrameType":"SkzpData","DevType":"SKZP-05PW_V6.05_2025-10-16"}\r\n'
+        for damaged in (b'{"BoilerTempAct":"712",', b'{"BoilerTempAct":"71', b'{"BoilerTempAct:"712"}'):
+            with self.subTest(damaged=damaged):
+                model, _data = await self.run_setup([damaged + b"\r\n", valid, valid])
+                self.assertEqual(model, "SKZP-05PW")
+
     async def test_invalid_and_large(self):
         self.assertEqual(await self.run_setup([b'{bad}', b'']), 'cannot_read')
         self.assertEqual(await self.run_setup([b'{"x":"' + b'a' * 100], limit=32), 'cannot_read')
