@@ -1,63 +1,101 @@
-# SKZP Control — integracja dla Home Assistant
+<div align="center">
 
-Umożliwia odczyt danych i zmianę ustawień sterowników kotłów SKZP firmy Timel
-w Home Assistant przez moduł LAN/Wi-Fi.
+<img src="https://raw.githubusercontent.com/adoibels/ha-skzp-control/main/custom_components/skzp_control/brand/icon.png" alt="Logo SKZP Control" width="96">
+
+# SKZP Control
+
+[![Wydanie](https://img.shields.io/github/v/release/adoibels/ha-skzp-control?label=Wydanie)](https://github.com/adoibels/ha-skzp-control/releases/latest)
+[![Pobrania](https://img.shields.io/github/downloads/adoibels/ha-skzp-control/total?label=Pobrania)](https://github.com/adoibels/ha-skzp-control/releases)
+[![Licencja MIT](https://img.shields.io/github/license/adoibels/ha-skzp-control?label=Licencja)](https://github.com/adoibels/ha-skzp-control/blob/main/LICENSE)
+
+Integracja Home Assistant do odczytu danych i zmiany ustawień sterowników kotłów SKZP firmy Timel. Działa w sieci lokalnej, bez pośrednictwa serwera producenta.
+
+</div>
 
 ## Obsługiwane sterowniki
 
-- SKZP-02S
-- SKZP-02T
-- SKZP-04P
-- SKZP-05S
-- SKZP-05PW
+- SKZP-02
+- SKZP-04
+- SKZP-05
 
-Integracja została przetestowana na **SKZP-05S**. Obsługa pozostałych wariantów
-wymaga potwierdzenia.
-
-Model jest rozpoznawany automatycznie. Dostępność encji i funkcji zależy od modelu,
-wersji oprogramowania oraz danych udostępnianych przez sterownik.
+Integracja rozpoznaje model automatycznie. Dostępne encje i funkcje zależą od modelu i wersji oprogramowania sterownika.
 
 ## Funkcje
 
-- odczyt temperatur, statusów, alarmów i zużycia paliwa,
-- obsługa obiegów CO, CWU, cyrkulacji, mieszaczy i bufora,
-- zmiana parametrów oraz trybów pracy,
-- włączanie i wyłączanie sterownika,
-- rozpalanie, wygaszanie i kasowanie alarmów,
-- opcjonalne powiadomienia o utracie i przywróceniu komunikacji.
+- **Odczyt danych** – temperatury, stany pracy, moc kotła i alarmy.
+- **Paliwo** – zużycie, ilość w zasobniku i przewidywany czas do wyczerpania.
+- **Sterowanie** – rozpalanie, wygaszanie, kasowanie alarmów oraz włączanie i wyłączanie sterownika.
+- **Nastawy** – temperatury i tryby pracy kotła, obiegów CO, CWU, cyrkulacji i bufora oraz parametry palnika.
+- **Profile nastaw** – zapis nastaw, wczytywanie ich do sterownika oraz import i eksport plików.
+- **Powiadomienia** – informacja o utracie i przywróceniu połączenia ze sterownikiem.
 
 ## Instalacja
 
-### Przez HACS
+### Przez Marketplace
 
-1. Otwórz HACS i z menu **⋮** wybierz **Repozytoria niestandardowe**.
-2. Dodaj adres `https://github.com/adoibels/ha-skzp-control` i wybierz typ **Integracja**.
-3. Wyszukaj **SKZP Control** w HACS i pobierz integrację.
-4. Uruchom ponownie Home Assistant.
+[![Otwórz w Marketplace](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=adoibels&repository=ha-skzp-control&category=integration)
 
-[Instrukcja dodawania repozytoriów niestandardowych w HACS](https://www.hacs.xyz/docs/faq/custom_repositories/).
+Kliknij przycisk i zainstaluj integrację. Możesz też dodać repozytorium samodzielnie:
+
+1. Otwórz **Ustawienia → Marketplace** i wybierz **Dodaj z linku**.
+2. Wpisz adres `https://github.com/adoibels/ha-skzp-control` i wybierz **Utwórz**.
+3. Wyszukaj **SKZP Control**, otwórz je i wybierz **Zainstaluj**.
+4. Jeśli Home Assistant poprosi o ponowne uruchomienie, uruchom go ponownie.
+
+W Home Assistant starszym niż 2026.11 użyj HACS: z menu **⋮** wybierz **Niestandardowe repozytoria**, dodaj ten sam adres z typem **Integracja**, pobierz **SKZP Control** i uruchom ponownie Home Assistant.
 
 ### Ręcznie
 
-1. Skopiuj folder `custom_components/skzp_control` do katalogu
-   `/config/custom_components/` w Home Assistant.
-2. Uruchom ponownie Home Assistant.
+1. Pobierz `skzp_control.zip` z [najnowszego wydania](https://github.com/adoibels/ha-skzp-control/releases/latest).
+2. Utwórz katalog `/config/custom_components/skzp_control/` i rozpakuj do niego zawartość pliku.
+3. Uruchom ponownie Home Assistant.
 
-## Konfiguracja
+## Konfiguracja modułu
 
-1. Otwórz **Ustawienia → Urządzenia i usługi → Dodaj integrację**.
-2. Wyszukaj **SKZP Control**.
-3. Podaj adres IP i port TCP modułu LAN/Wi-Fi sterownika.
-4. Po wykryciu sterownika wybierz sposób konfiguracji:
-   - **Szybka** — zalecany wybór encji i domyślne ustawienia integracji.
-   - **Zaawansowana** — własny wybór encji i ustawień integracji.
+Integracja działa z modułami, które udostępniają dane sterownika w trybie serwera TCP. Poniższa instrukcja dotyczy modułów ETH-01C i ETH-02C firmy Timel. Inny moduł ustaw w trybie serwera TCP zgodnie z jego instrukcją.
+
+### ETH-01C i ETH-02C
+
+Sterownik ustawia moduł w trybie klienta, który łączy się tylko z serwerem Timel. Tryb zmienisz w programie WIZnet S2E Configuration Tool.
+
+> [!WARNING]
+> Po tej zmianie aplikacja producenta nie będzie działać. Możesz do niej wrócić w każdej chwili, zobacz [Zmiana ustawień w sterowniku](#zmiana-ustawień-w-sterowniku).
+
+1. Podłącz moduł do sterownika i sieci lokalnej.
+2. Na komputerze z systemem Windows w tej samej sieci pobierz i uruchom [WIZnet S2E Configuration Tool](https://github.com/Wiznet/WIZnet-S2E-Tool-GUI/releases/latest) (plik `.exe` z sekcji **Assets**).
+3. Kliknij **Device Search** i wybierz moduł. Jeśli nie widać ETH-01C, zaznacz **WIZ1x0SR (UDP:1460)** i wyszukaj ponownie.
+4. Wybierz **Static** i wpisz:
+   - **Local IP** – wolny adres spoza zakresu DHCP routera lub zarezerwowany w nim dla modułu, np. `192.168.1.50`,
+   - **Subnet mask** – zwykle `255.255.255.0`,
+   - **Gateway** – adres routera, np. `192.168.1.1`.
+5. Ustaw tryb serwera TCP i port, np. `5000`:
+   - **ETH-02C** – w **Operation mode** wybierz **TCP server**, a port wpisz w polu **Local port**. Nie używaj portów `50001`–`50003`.
+   - **ETH-01C** – w zakładce **Mode & Serial** wybierz **Server**, a port wpisz w zakładce **Network** w polu **Port** obok **Local IP**. Nie używaj portów `1460`, `1461` i `1470`.
+6. Kliknij **Apply Settings**, a potem ponownie **Device Search** i sprawdź, czy zmiany się zapisały.
+
+#### Zmiana ustawień w sterowniku
+
+Zatwierdzenie ustawień serwera lub sieci w sterowniku nadpisuje adres modułu i przywraca tryb klienta. Integracja przestaje wtedy działać i trzeba ponownie skonfigurować moduł.
+
+Aby wrócić do aplikacji producenta, otwórz w sterowniku **OPCJE → INTERNET → SERWER**, sprawdź identyfikator, PIN, adres i port serwera, a potem je zatwierdź.
+
+## Dodanie integracji
+
+1. Otwórz **Ustawienia → Urządzenia oraz usługi → Dodaj integrację** i wyszukaj **SKZP Control**.
+2. Wpisz **Adres IP** i **Port TCP** ustawione w module.
+3. Po wykryciu sterownika wybierz sposób konfiguracji:
+   - **Szybka** – zalecany wybór encji i domyślne ustawienia,
+   - **Zaawansowana** – własny wybór encji i ustawień.
 
 Wybór encji i ustawienia można później zmienić w opcjach integracji.
 
-## Zgłaszanie błędów
+## Zgłaszanie problemów
 
-Problemy i wyniki testów innych modeli zgłaszaj w
-[Issues](https://github.com/adoibels/ha-skzp-control/issues).
-Podaj model sterownika, wersję jego oprogramowania, wersję Home Assistant
-i integracji oraz opis problemu i odpowiedni fragment logów.
-Przed publikacją usuń dane poufne, w szczególności identyfikator urządzenia i PIN.
+Opisz problem w [Issues](https://github.com/adoibels/ha-skzp-control/issues) i podaj:
+
+- model sterownika i wersję jego oprogramowania,
+- model modułu, a przy problemach z połączeniem także zrzut jego ustawień,
+- wersję Home Assistant i integracji,
+- plik diagnostyczny z menu **⋮** integracji lub fragment logów.
+
+Identyfikator, PIN i token są w pliku diagnostycznym ukryte. Z logów i zrzutów ekranu usuń dane poufne przed publikacją.
