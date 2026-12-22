@@ -95,12 +95,13 @@ class ModelValidationTests(unittest.IsolatedAsyncioTestCase):
 
     def test_device_info_preserves_identity_and_firmware(self):
         cases = (
-            *((f"{model}_V5.71_2026-10-04", f"Sterownik {model}", "5.71 (2026-10-04)")
+            *((f"{model}_V5.71_2026-10-04", f"Sterownik {model}", model, "5.71 (2026-10-04)")
               for model in SUPPORTED_DEVICE_MODELS if model != "SKZP-05T"),
-            ("BAZA_V7.05_TECHNIX", "SKZP-05 Technix", "7.05 (2026-03-31)"),
-            ("BAZA_V7.04E_TECHNIX", "SKZP-05 Technix", "7.04E"),
+            ("BAZA_V7.05_TECHNIX", "SKZP-05 Technix", "SKZP-05 Technix", "7.05 (2026-03-31)"),
+            ("BAZA_V7.04E_TECHNIX", "SKZP-05 Technix", "SKZP-05 Technix", "7.04E"),
         )
-        for dev_type, name, version in cases:
+        # Model nie zależy od języka i nie powtarza słowa „Sterownik” z nazwy.
+        for dev_type, name, model, version in cases:
             with self.subTest(dev_type=dev_type):
                 client = SimpleNamespace(
                     entry_id='entry',
@@ -114,7 +115,7 @@ class ModelValidationTests(unittest.IsolatedAsyncioTestCase):
                     identifiers={('skzp_control', 'entry')},
                     name=name,
                     manufacturer='Timel',
-                    model=name,
+                    model=model,
                     sw_version=version,
                 )
                 self.assertIsInstance(info, SimpleNamespace)
@@ -135,7 +136,7 @@ class ModelValidationTests(unittest.IsolatedAsyncioTestCase):
                     identifiers={('skzp_control', 'other-entry')},
                     name=f'Controller {model}',
                     manufacturer='Timel',
-                    model=f'Controller {model}',
+                    model=model,
                 )
                 self.assertIsInstance(info, SimpleNamespace)
                 self.assertFalse(hasattr(info, 'sw_version'))

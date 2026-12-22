@@ -8,13 +8,14 @@ import sys
 import types
 from datetime import datetime, timezone
 from html.parser import HTMLParser
+from importlib import import_module
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock, patch
 
 import support
 from support import ROOT
-from skzp_control import const, device, entity_layout, entity_support, parameter_resolver, profiles, value_decoder
+from skzp_control import const, device, entity_layout, entity_support, parameter_resolver, profiles, schedules, value_decoder
 from skzp_control.client.client import SkzpClient
 from skzp_control.client.command_manager import CommandManager
 from skzp_control.coordinator import SkzpCoordinator
@@ -118,6 +119,22 @@ class FlowBoundary:
         return schema
 
 
+def load_schedule_flow():
+    selectors = SimpleNamespace(
+        ObjectSelector=Selector,
+        ObjectSelectorConfig=dict,
+        SelectSelector=Selector,
+        SelectSelectorConfig=dict,
+        SelectSelectorMode=SimpleNamespace(LIST="list", DROPDOWN="dropdown"),
+    )
+    with patch.dict(sys.modules, {
+        "voluptuous": SimpleNamespace(Schema=Schema, Required=Field, Optional=Field),
+        "homeassistant.helpers.selector": selectors,
+        "homeassistant.util": SimpleNamespace(dt=SimpleNamespace(now=datetime.now)),
+    }):
+        return import_module("skzp_control.schedule_flow")
+
+
 def load_flow(path: Path = None):
     """Ładuje cały formularz, zachowując importy biblioteki standardowej."""
     tree = ast.parse((path or FLOW_SOURCE).read_text(encoding="utf-8-sig"))
@@ -137,6 +154,7 @@ def load_flow(path: Path = None):
     env["existing_buffer_sensor_keys"] = lambda *_args: frozenset()
     env["initialize_entity_selection"] = Mock()
     env["ProfileFlowMixin"] = type("ProfileFlowMixin", (), {})
+    env["ScheduleFlowMixin"] = load_schedule_flow().ScheduleFlowMixin
     env.update(
         config_entries=SimpleNamespace(ConfigFlow=FlowBoundary,
                                        OptionsFlowWithReload=FlowBoundary,
@@ -154,6 +172,11 @@ def load_flow(path: Path = None):
         env[name + "Selector"] = type(name + "Selector", (Selector,), {})
         env[name + "SelectorConfig"] = dict
     env["BooleanSelector"] = type("BooleanSelector", (Selector,), {})
+    # Nagłówek menu tłumaczy wersję oprogramowania; testy mogą podmienić obie funkcje.
+    env["async_get_translations"] = AsyncMock()
+    env["translate"] = lambda _hass, key, **placeholders: (
+        f"{key}:{placeholders}" if placeholders else key
+    )
     selection_tree = ast.parse(
         ENTITY_SELECTION_SOURCE.read_text(encoding="utf-8-sig")
     )
@@ -274,6 +297,8 @@ def load_profile_flow():
             parts[2], placeholders = entity_translation(parts[2])
             kwargs = {**placeholders, **kwargs}
             key = ".".join(parts)
+        if key.startswith("common."):
+            kwargs = {**const.ALERT_MARKUP, **kwargs}
         strings = translation_strings("pl")
         value = strings
         for part in key.split("."):
@@ -283,9 +308,11 @@ def load_profile_flow():
         return value.format(**kwargs) if kwargs else value
 
     env = {key: value for key, value in vars(profiles).items() if not key.startswith("_")}
+    env.update((key, value) for key, value in vars(schedules).items() if not key.startswith("_"))
     env.update(__name__=__name__, __package__="skzp_control", DOMAIN="skzp_control", Store=MemoryStore,
-               translate=translated, PAGE_ORDER=entity_layout.PAGE_ORDER,
-               BUFFER_CONTROL_KEYS=device.BUFFER_CONTROL_KEYS, PAGE_DHW_BUFFER=entity_layout.PAGE_DHW_BUFFER,
+               translate=translated, PAGE_ORDER=entity_layout.PAGE_ORDER, ALERT_MARKUP=const.ALERT_MARKUP,
+               BUFFER_CONTROL_KEYS=device.BUFFER_CONTROL_KEYS, device_model_label=device.device_model_label, detect_device_model=device.detect_device_model,
+               PAGE_DHW_BUFFER=entity_layout.PAGE_DHW_BUFFER,
                entity_location=entity_layout.entity_location,
                section=lambda schema, options: SimpleNamespace(schema=schema.schema, options=options),
                callback=lambda f: f, get_parameter_value=get_parameter_value,
@@ -319,7 +346,10 @@ class ProfileFlowFixture(ProfileFixture):
                 return {"type": "progress_done", **kwargs}
             def async_remove(self):
                 pass
-        cls = type("Flow", (self.env["ProfileFlowMixin"], Boundary), {})
+        # Profile używają formularza programów z edytora sterownika.
+        schedule_flow = load_schedule_flow()
+        schedule_flow.translate = self.env["translate"]
+        cls = type("Flow", (self.env["ProfileFlowMixin"], schedule_flow.ScheduleFlowMixin, Boundary), {})
         self.flow = cls()
         self.client.send_command = AsyncMock()
         self.flow.hass = SimpleNamespace(data={"skzp_control": {"entry": self.client}},
@@ -341,34 +371,30 @@ class ProfileFlowFixture(ProfileFixture):
         self.assertIn(step, menu["menu_options"])
         return await getattr(self.flow, "async_step_" + step)()
 
+    async def update_from_controller(self, profile_id):
+        """Aktualizacja ze sterownika jest w menu otwartego profilu."""
+        await self.pick_profile(profile_id)
+        return await self.flow.async_step_profile_update_current()
+
     async def load_profile(self, profile_id):
         await self.pick_profile(profile_id)
         return await self.flow.async_step_profile_load()
 
-    async def save_profile(self, values):
-        await self.flow.async_step_profile_save_new()
-        result = await self.flow.async_step_profile_name(values)
-        if result["step_id"] == "profile_duplicate":
-            result = await self.flow.async_step_profile_duplicate_continue()
+    async def save_profile(self, values, keys=None):
+        """Nowy profil: nazwa i nastawy w jednym formularzu, zapis bez potwierdzenia."""
+        result = await self.flow.async_step_profile_save()
         if result["step_id"] != "profile_settings":
             return result
-        selected = list(self.flow._profile_source["params"])
-        result = await self.flow.async_step_profile_settings(self.selection(selected))
-        if result["step_id"] != "profile_create_confirm":
-            return result
-        return await self.flow.async_step_profile_write_commit()
+        selected = list(self.flow._profile_source["params"]) if keys is None else keys
+        return await self.flow.async_step_profile_settings({**values, **self.selection(selected)})
 
     async def import_file(self):
         await self.flow.async_step_profile_import_new()
         return await self.flow.async_step_profile_file({"file": "id"})
 
     async def finish_import(self, values):
-        result = await self.flow.async_step_profile_import_review(values)
-        if result["step_id"] == "profile_duplicate":
-            result = await self.flow.async_step_profile_duplicate_continue()
-        await self.flow.async_step_profile_settings(
-            self.selection(list(self.flow._profile_source["params"])))
-        return await self.flow.async_step_profile_write_commit()
+        # Import zapisuje profil od razu po przeglądzie, bez zaznaczania i potwierdzenia.
+        return await self.flow.async_step_profile_import_review(values)
 
     @staticmethod
     def field(result, name):
@@ -381,10 +407,25 @@ class ProfileFlowFixture(ProfileFixture):
             for page, fields in self.flow._profile_fields_by_page.items()
         }
 
+    def edit_selection(self, view, *, remove=(), add=()):
+        """Krok 1 edycji profilu: domyślne zaznaczenie bez usuwanych, z dodawanymi."""
+        defaults = self.defaults(view)
+        chosen = {key for key, checked in defaults.items() if checked and key not in remove}
+        return self.selection(chosen | {key for key in add if key in defaults})
+
+    async def open_edit_values(self, profile_id=None, *, remove=(), add=()):
+        """Otwiera edycję profilu i przechodzi z kroku wyboru do formularza wartości."""
+        if profile_id is not None:
+            await self.pick_profile(profile_id)
+        view = await self.flow.async_step_profile_edit_settings()
+        return await self.flow.async_step_profile_edit_settings(
+            self.edit_selection(view, remove=remove, add=add))
+
     def defaults(self, result):
         return {
             self.flow._profile_fields_by_page[page.name][field.name]: field.options["default"]
             for page, group in result["data_schema"].schema.items()
+            if page.name in self.flow._profile_fields_by_page
             for field in group.schema
         }
 
@@ -398,12 +439,20 @@ class ProfileFlowFixture(ProfileFixture):
                 step["title"].format(**placeholders)
                 if "description" in step:
                     step["description"].format(**placeholders)
+                # Błędy pól używają tych samych wartości co opis formularza.
+                for error in (screen.get("errors") or {}).values():
+                    strings["options"]["error"][error].format(**placeholders)
                 options = screen.get("menu_options", [])
+                descriptions = step.get("menu_option_descriptions", {})
+                for option in options:
+                    if option in descriptions:
+                        descriptions[option].format(**placeholders)
                 for option in options:
                     if isinstance(options, dict):
                         self.assertIsInstance(options[option], str)
                     else:
                         self.assertIn(option, step["menu_options"])
+                        step["menu_options"][option].format(**placeholders)
                     if option != "init":
                         self.assertTrue(callable(getattr(self.flow, "async_step_" + option)))
 
@@ -415,7 +464,7 @@ class ProfileFlowFixture(ProfileFixture):
         self.assertEqual(structure.depth, 0)
         self.assertTrue(structure.widths)
         self.assertEqual(structure.widths, ["100%"] * len(structure.widths))
-        self.assertEqual(structure.columns, ["65%", "35%"] * len(structure.widths))
+        self.assertEqual(structure.columns, ["60%", "40%"] * len(structure.widths))
         self.assertTrue(structure.rows)
         self.assertEqual(structure.rows, [2] * len(structure.rows))
         self.assertEqual(structure.alignments, ["left"] * (2 * len(structure.widths)))

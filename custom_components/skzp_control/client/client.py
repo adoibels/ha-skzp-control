@@ -1,6 +1,7 @@
 """Klient łączący obsługę TCP, ramek i protokołu SKZP."""
 import asyncio
 import logging
+import time
 from ..frame_parser import FrameParser
 from ..parameter_resolver import resolve_parameter_write_key
 from .transport import TcpTransport
@@ -11,6 +12,9 @@ from .exceptions import ConnectionClosedError, NotConnectedError
 _LOGGER = logging.getLogger(__name__)
 
 class SkzpClient:
+    # Odstęp między Pingiem a poleceniem, aby baza odebrała je w osobnych cyklach.
+    command_gap = 1.0
+
     def __init__(self, host, port, *, max_frame_bytes=65536, transport=None):
         self.transport = transport if transport is not None else TcpTransport(host, port)
         self.protocol = SkzpProtocol()
@@ -21,6 +25,8 @@ class SkzpClient:
         self._parser = FrameParser(max_frame_bytes, log_context=self._log_context)
         # Blokada obejmuje sprawdzenie połączenia, dane autoryzacji i zapis komendy.
         self._command_lock = asyncio.Lock()
+        self._last_command_at: float | None = None
+        self._last_ping_at: float | None = None
 
     @property
     def connected(self):
@@ -63,7 +69,28 @@ class SkzpClient:
         async with self._command_lock:
             if not self.available:
                 raise NotConnectedError("Not connected")
-            await self.transport.send(self.protocol.encode_command(parameters, self.data))
+            payload = self.protocol.encode_command(parameters, self.data)
+            delay = _remaining(self._last_ping_at, self.command_gap)
+            if delay > 0:
+                await asyncio.sleep(delay)
+                if not self.available:
+                    raise NotConnectedError("Not connected")
+            self._last_command_at = time.monotonic()
+            await self.transport.send(payload)
+
+    async def send_ping(self) -> bool:
+        """Wysyła Ping między poleceniami; False, gdy jego kolej jeszcze nie nadeszła."""
+        if (
+            self._command_lock.locked()
+            or not self.available
+            or _remaining(self._last_command_at, self.command_gap) > 0
+        ):
+            return False
+        payload = self.protocol.encode_command({"CommandToDo": "Ping"}, self.data)
+        # Czas zapisany przed wysłaniem: polecenie czekające na blokadę go uwzględni.
+        self._last_ping_at = time.monotonic()
+        await self.transport.send(payload)
+        return True
 
     async def set_parameter(self, parameter, value):
         """Wysyła parametr z uwzględnieniem aliasów, w jednostkach sterownika."""
@@ -71,3 +98,8 @@ class SkzpClient:
 
     async def execute_command(self, command):
         await self.send_command({"CommandToDo": command})
+
+
+def _remaining(since: float | None, gap: float) -> float:
+    """Sekundy, które zostały do upływu odstępu od wskazanej chwili."""
+    return 0.0 if since is None else since + gap - time.monotonic()

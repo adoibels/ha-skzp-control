@@ -3,5 +3,6 @@
   "content_in_root": false,
   "country": ["PL"],
   "zip_release": true,
-  "filename": "skzp_control.zip"
+  "filename": "skzp_control.zip",
+  "homeassistant": "2025.11.0"
 }

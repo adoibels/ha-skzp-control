@@ -300,6 +300,7 @@ class SkzpSwitchBase(PendingChangeMixin, SwitchEntity):
                 return
 
             self._restore_controller_state(previous_state)
+            _LOGGER.warning("[SKZP Control] %s:%s — Change not confirmed: %s = %s.", self._client.host, self._client.port, self._client.translate(f'entity.switch.{self._attr_translation_key}.name', language='en', **self._attr_translation_placeholders), state_text.capitalize())
             raise HomeAssistantError(
                 translation_domain=DOMAIN,
                 translation_key="command_not_confirmed",

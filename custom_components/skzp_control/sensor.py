@@ -39,6 +39,7 @@ from .parameter_resolver import (
 from .sensors_map import DIAGNOSTIC_SENSORS, SENSOR_MAP
 from .value_decoder import (
     decode_devstatus_mode,
+    format_controller_time,
     get_active_alarms,
     is_unavailable_oxygen,
     is_unavailable_temperature,
@@ -61,11 +62,6 @@ DISABLED_BY_DEFAULT_KEYS = {"TimeStamp", "UpTime"}
 _UPTIME_RE = re.compile(
     r"(?:(?P<d>\d+)d)?(?:(?P<h>\d+)h)?(?:(?P<m>\d+)m)?(?:(?P<s>\d+)s)?"
 )
-
-
-def _format_timestamp(raw: Any) -> str:
-    """Formatuje czas z postaci „GG-MM-SS” do „GG:MM:SS”."""
-    return str(raw).replace("-", ":")
 
 
 def _format_uptime(raw: Any) -> str:
@@ -153,7 +149,7 @@ def _fuel_input_power(client: SkzpCoordinator, raw_consumption: Any) -> float | 
 
 
 VALUE_FORMATTERS: dict[str, Callable[[Any], str]] = {
-    "TimeStamp": _format_timestamp,
+    "TimeStamp": format_controller_time,
     "UpTime": _format_uptime,
 }
 

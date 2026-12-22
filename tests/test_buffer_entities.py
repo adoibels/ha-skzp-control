@@ -248,10 +248,11 @@ class BufferTests(unittest.IsolatedAsyncioTestCase):
                 env = {**vars(device), "asyncio": asyncio, "DOMAIN": "skzp_control",
                        "CONF_HOST": "host", "CONF_PORT": "port", "CONF_KNOWN_ENTITIES": "known_entities",
                        "SkzpCoordinator": Mock(return_value=client)}
-                setup = load_function("__init__.py", "async_setup_entry", env)
+                load_functions("__init__.py", {"async_setup_entry", "_migrate_entry_title"}, env)
+                setup = env["async_setup_entry"]
                 hass = SimpleNamespace(data={}, config_entries=SimpleNamespace(
-                    async_forward_entry_setups=AsyncMock()))
-                entry = SimpleNamespace(entry_id="entry", data={"host": "host", "port": 1},
+                    async_forward_entry_setups=AsyncMock(), async_update_entry=Mock()))
+                entry = SimpleNamespace(entry_id="entry", title="Kotłownia", data={"host": "host", "port": 1},
                     options={"known_entities": ["sensor:D203", "sensor:D204"]})
                 env["PLATFORMS"] = ["sensor", "number", "switch"]
                 registry_entries = {"sensor.buffer": SimpleNamespace(unique_id="entry_d203")}
@@ -263,6 +264,26 @@ class BufferTests(unittest.IsolatedAsyncioTestCase):
                 hass.config_entries.async_forward_entry_setups.assert_awaited_once_with(entry, env["PLATFORMS"])
                 self.assertIs(hass.data["skzp_control"]["entry"], client)
                 client.stop.assert_not_awaited()
+                hass.config_entries.async_update_entry.assert_not_called()
+
+    def test_setup_adds_port_only_to_automatic_entry_title(self):
+        env = {**vars(device), "CONF_HOST": "host", "CONF_PORT": "port"}
+        load_functions("__init__.py", {"_migrate_entry_title"}, env)
+        for title, host, expected in (
+            ("SKZP-05S (172.25.25.10)", "172.25.25.10", "SKZP-05S (172.25.25.10:8899)"),
+            ("SKZP-05 Technix (kociol.local)", "kociol.local", "SKZP-05 Technix (kociol.local:8899)"),
+            ("SKZP-05S (fd00::10)", "fd00::10", "SKZP-05S ([fd00::10]:8899)"),
+            ("SKZP-05S (172.25.25.10:8899)", "172.25.25.10", None),
+            ("Kotłownia", "172.25.25.10", None),
+        ):
+            with self.subTest(title=title):
+                hass = SimpleNamespace(config_entries=SimpleNamespace(async_update_entry=Mock()))
+                entry = SimpleNamespace(title=title, data={"host": host, "port": 8899})
+                env["_migrate_entry_title"](hass, entry)
+                if expected is None:
+                    hass.config_entries.async_update_entry.assert_not_called()
+                else:
+                    hass.config_entries.async_update_entry.assert_called_once_with(entry, title=expected)
 
     async def test_options_pass_existing_registry_sensors(self):
         module, env = load_flow()
@@ -270,8 +291,9 @@ class BufferTests(unittest.IsolatedAsyncioTestCase):
         env["existing_buffer_sensor_keys"] = existing = Mock(return_value=retained)
         env["build_entity_choices"] = choices = Mock(return_value=[])
         flow = module.SkzpOptionsFlow()
-        flow.hass = SimpleNamespace(data={})
-        flow.config_entry = SimpleNamespace(entry_id="entry", options={})
+        flow.hass = SimpleNamespace(data={}, config=SimpleNamespace(language="pl"))
+        flow.config_entry = SimpleNamespace(entry_id="entry", options={},
+                                            data={"host": "controller", "port": 80})
         data = {"DevType": "SKZP-05S_V5.70", "D203": "6000", "D204": "500"}
         flow._async_get_device_context = AsyncMock(return_value=("SKZP-05S", data))
         await flow.async_step_init()

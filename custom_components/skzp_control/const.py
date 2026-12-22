@@ -18,6 +18,8 @@ CONF_NO_DATA_TIMEOUT = "no_data_timeout"
 CONF_RECONNECT_DELAY = "reconnect_delay"
 CONF_NOTIFY_CONNECTION_LOST = "notify_connection_lost"
 CONF_NOTIFY_CONNECTION_RESTORED = "notify_connection_restored"
+CONF_CLOCK_ISSUE = "clock_issue"
+CONF_PANEL_PING = "panel_connection_indicator"
 CONF_DISABLED_ENTITIES = "disabled_entities"
 CONF_KNOWN_ENTITIES = "known_entities"
 CONF_DEVICE_MODEL = "device_model"
@@ -48,3 +50,25 @@ MAX_RECONNECT_DELAY = 30.0
 
 DEFAULT_NOTIFY_CONNECTION_LOST = True
 DEFAULT_NOTIFY_CONNECTION_RESTORED = False
+DEFAULT_CLOCK_ISSUE = False
+DEFAULT_PANEL_PING = False
+
+# Baza gasi kontrolkę I001 po 10 cyklach (ok. 10 s) bez polecenia Ping.
+PING_INTERVAL_SECONDS = 5
+PING_RETRY_SECONDS = 0.2
+
+# Hassfest nie dopuszcza adresów w tłumaczeniach.
+MODULE_GUIDE_URL = "https://github.com/adoibels/ha-skzp-control#konfiguracja-modu%C5%82u"
+
+# Frontend formatuje tłumaczenia kroków jako komunikaty ICU, które odrzucają
+# znaczniki z atrybutami (INVALID_TAG). Ramki trafiają więc do tłumaczeń
+# przez symbole zastępcze, których wartości nie są parsowane. Hassfest odrzuca
+# HTML także w sekcji „common”, dlatego translate() dodaje je tam sam.
+ALERT_MARKUP = {
+    "alert_error": '<ha-alert alert-type="error">',
+    "alert_warning": '<ha-alert alert-type="warning">',
+    "alert_success": '<ha-alert alert-type="success">',
+    "alert_info": '<ha-alert alert-type="info">',
+    "alert_end": "</ha-alert>",
+    "br": "<br>",
+}

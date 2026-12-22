@@ -55,4 +55,46 @@ class ParserTests(unittest.TestCase):
                 self.assertIn("invalid JSON or UTF-8", logs.records[0].getMessage())
                 self.assertNotIn("SECRET", logs.records[0].getMessage())
 
+    def test_recovers_after_truncated_frame_or_lost_quote(self):
+        frames = [{"FrameType": "SkzpData", "x": str(number)} for number in range(3)]
+        damaged_frames = {
+            "ucięta po przecinku": b'{"a":"1","b":"2",',
+            "ucięta po wartości": b'{"a":"1","b":"2"',
+            "ucięta po dwukropku": b'{"a":"1","b":',
+            "ucięta w tekście": b'{"a":"1","b":"2',
+            "ucięta w tablicy": b'{"a":[{"b":"2"},',
+            "brak otwierającego cudzysłowu klucza": b'{"a":"1",b":"2","c":"3"}',
+            "brak zamykającego cudzysłowu klucza": b'{"a":"1","b:"2","c":"3"}',
+            "brak otwierającego cudzysłowu wartości": b'{"a":"1","b":2","c":"3"}',
+            "brak zamykającego cudzysłowu wartości": b'{"a":"1","b":"2,"c":"3"}',
+            "brak ostatniego cudzysłowu": b'{"a":"1","b":"2}',
+        }
+        for separator in (b"\r\n", b"\n", b""):
+            for name, damaged in damaged_frames.items():
+                with self.subTest(name=name, separator=separator):
+                    parser = FrameParser(65536)
+                    raw = separator.join(
+                        [damaged, *(json.dumps(frame).encode() for frame in frames)]
+                    )
+                    received = [frame for byte in raw for frame in parser.feed(bytes([byte]))]
+                    # Pierwsza ramka może przepaść razem z uszkodzoną.
+                    self.assertEqual(received[-2:], frames[-2:])
+                    self.assertTrue(all(frame in frames for frame in received))
+                    self.assertEqual(parser.buffered_bytes, 0)
 
+    def test_keeps_next_frame_after_frame_cut_after_comma(self):
+        frames = [{"FrameType": "SkzpData", "x": str(number)} for number in range(2)]
+        for separator in (b"\r\n", b""):
+            with self.subTest(separator=separator):
+                raw = separator.join([b'{"a":"1","b":"2",', *(json.dumps(frame).encode() for frame in frames)])
+                self.assertEqual(list(FrameParser(65536).feed(raw)), frames)
+
+    def test_rejects_mismatched_closing_bracket(self):
+        frame = {"FrameType": "SkzpData"}
+        raw = b'{"a":["1"}\r\n' + json.dumps(frame).encode()
+        self.assertEqual(list(FrameParser(65536).feed(raw)), [frame])
+
+    def test_accepts_formatted_json(self):
+        obj = {"a": [{"b": "1"}, {"c": ["2", {"d": "\n\t\""}]}], "e": {"f": None, "g": {}}, "h": [1.5, True]}
+        raw = json.dumps(obj, indent=2).replace("\n", "\r\n").encode()
+        self.assertEqual(list(FrameParser(65536).feed(raw)), [obj])

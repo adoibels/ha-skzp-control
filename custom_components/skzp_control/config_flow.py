@@ -12,6 +12,7 @@ import voluptuous as vol
 from homeassistant import config_entries
 from homeassistant.const import CONF_HOST, CONF_PORT
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.data_entry_flow import section
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.translation import async_get_translations
 from homeassistant.helpers.selector import (
@@ -25,6 +26,7 @@ from homeassistant.helpers.selector import (
 )
 
 from .const import (
+    ALERT_MARKUP,
     CONF_BOILER_TEMP_MAX,
     DEFAULT_BOILER_TEMP_MAX,
     MIN_BOILER_TEMP_MAX,
@@ -37,6 +39,8 @@ from .const import (
     CONF_NO_DATA_TIMEOUT,
     CONF_NOTIFY_CONNECTION_LOST,
     CONF_NOTIFY_CONNECTION_RESTORED,
+    CONF_CLOCK_ISSUE,
+    CONF_PANEL_PING,
     CONF_NUMBER_SEND_DELAY,
     CONF_RECONNECT_DELAY,
     DEFAULT_COMMAND_CONFIRM_TIMEOUT,
@@ -45,6 +49,8 @@ from .const import (
     DEFAULT_NO_DATA_TIMEOUT,
     DEFAULT_NOTIFY_CONNECTION_LOST,
     DEFAULT_NOTIFY_CONNECTION_RESTORED,
+    DEFAULT_CLOCK_ISSUE,
+    DEFAULT_PANEL_PING,
     DEFAULT_NUMBER_SEND_DELAY,
     DEFAULT_RECONNECT_DELAY,
     DOMAIN,
@@ -61,6 +67,7 @@ from .const import (
     MIN_NO_DATA_TIMEOUT,
     MIN_NUMBER_SEND_DELAY,
     MIN_RECONNECT_DELAY,
+    MODULE_GUIDE_URL,
 )
 from .config_entity_selection import (
     PAGE_DHW_ONLY,
@@ -78,6 +85,9 @@ from .device import (
     detect_firmware_version,
     detect_supported_device_model,
     device_model_label,
+    entry_title,
+    format_address,
+    legacy_entry_titles,
 )
 from .entity_layout import (
     PAGE_BOILER_BURNER,
@@ -96,6 +106,7 @@ from .frame_parser import FrameParser, FrameTooLargeError
 from .frame_download import async_create_frame_download
 from .localization import translate
 from .profile_flow import ProfileFlowMixin
+from .schedule_flow import ScheduleFlowMixin
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -309,7 +320,20 @@ _NUMBER_OPTIONS = {
 _BOOLEAN_OPTIONS = {
     CONF_NOTIFY_CONNECTION_LOST: DEFAULT_NOTIFY_CONNECTION_LOST,
     CONF_NOTIFY_CONNECTION_RESTORED: DEFAULT_NOTIFY_CONNECTION_RESTORED,
+    CONF_CLOCK_ISSUE: DEFAULT_CLOCK_ISSUE,
+    CONF_PANEL_PING: DEFAULT_PANEL_PING,
 }
+# Sekcje formularza: nazwa, czy zwinięta, pola w kolejności wyświetlania.
+_SETTINGS_SECTIONS: tuple[tuple[str, bool, tuple[str, ...]], ...] = (
+    ("control", False, (CONF_BOILER_TEMP_MAX, CONF_NUMBER_SEND_DELAY)),
+    ("command_confirmation", True, (
+        CONF_COMMAND_CONFIRM_TIMEOUT, CONF_COMMAND_RETRY_COUNT, CONF_COMMAND_RETRY_DELAY,
+    )),
+    ("connection", True, (CONF_NO_DATA_TIMEOUT, CONF_RECONNECT_DELAY, CONF_PANEL_PING)),
+    ("notifications", False, (
+        CONF_NOTIFY_CONNECTION_LOST, CONF_NOTIFY_CONNECTION_RESTORED, CONF_CLOCK_ISSUE,
+    )),
+)
 
 
 def _default_advanced_options() -> dict[str, Any]:
@@ -335,30 +359,49 @@ def _normalize_advanced_options(values: Mapping[str, Any]) -> dict[str, Any]:
     return normalized
 
 
+def _settings_selector(key: str) -> NumberSelector | BooleanSelector:
+    """Zwraca suwak albo przełącznik z tych samych definicji co normalizator."""
+    if key in _BOOLEAN_OPTIONS:
+        return BooleanSelector()
+    option = _NUMBER_OPTIONS[key]
+    config = NumberSelectorConfig(
+        min=option.minimum,
+        max=option.maximum,
+        step=option.step,
+        mode=NumberSelectorMode.SLIDER,
+    )
+    if option.unit is not None:
+        config["unit_of_measurement"] = option.unit
+    return NumberSelector(config)
+
+
 def _build_advanced_settings_schema(values: Mapping[str, Any]) -> vol.Schema:
-    """Buduje suwaki oraz przełączniki z tych samych definicji co normalizator."""
-    schema = {}
-    for key, option in _NUMBER_OPTIONS.items():
-        config = NumberSelectorConfig(
-            min=option.minimum,
-            max=option.maximum,
-            step=option.step,
-            mode=NumberSelectorMode.SLIDER,
+    """Buduje formularz pogrupowany w sekcje."""
+    return vol.Schema({
+        vol.Required(name): section(
+            vol.Schema({
+                vol.Optional(key, default=values[key]): _settings_selector(key)
+                for key in keys
+            }),
+            {"collapsed": collapsed},
         )
-        if option.unit is not None:
-            config["unit_of_measurement"] = option.unit
-        schema[vol.Optional(key, default=values[key])] = NumberSelector(config)
-    for key in _BOOLEAN_OPTIONS:
-        schema[vol.Optional(key, default=values[key])] = BooleanSelector()
-    return vol.Schema(schema)
+        for name, collapsed, keys in _SETTINGS_SECTIONS
+    })
 
 
 def _advanced_options_from_form(
     user_input: Mapping[str, Any],
     previous_options: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Normalizuje zapis formularza, zachowując pominięte ustawienia."""
-    return _normalize_advanced_options({**(previous_options or {}), **user_input})
+    """Spłaszcza sekcje i normalizuje zapis, zachowując pominięte ustawienia."""
+    section_names = {name for name, _collapsed, _keys in _SETTINGS_SECTIONS}
+    values = dict(previous_options or {})
+    for key, value in user_input.items():
+        if key in section_names and isinstance(value, Mapping):
+            values.update(value)
+        else:
+            values[key] = value
+    return _normalize_advanced_options(values)
 
 
 def _sync_entity_registry_selection(
@@ -402,6 +445,37 @@ def _sync_entity_registry_selection(
                 registry_entry.entity_id,
                 disabled_by=None,
             )
+
+
+async def _async_controller_placeholders(
+    hass: HomeAssistant,
+    model: str | None,
+    host: Any,
+    port: Any,
+    firmware: str | None,
+    *,
+    line_break: str = "  \n",
+) -> dict[str, str]:
+    """Opisuje sterownik w nagłówku menu: model, adres i wersja oprogramowania.
+
+    W ramce ha-alert Markdown nie działa, dlatego tam łamiemy linię przez <br>.
+    """
+    address = format_address(host, port)
+    controller = f"{device_model_label(model)} · {address}" if model else address
+    firmware_line = ""
+    if firmware:
+        await async_get_translations(hass, hass.config.language, "common", {DOMAIN})
+        firmware_line = line_break + translate(hass, "common.firmware_version", version=firmware)
+    return {"controller": controller, "firmware": firmware_line}
+
+
+def _reconfigured_title(entry, model: str, host: str, port: int) -> str:
+    """Aktualizuje tylko automatyczny tytuł; nazwa nadana przez użytkownika zostaje."""
+    current_model = str(entry.data.get(CONF_DEVICE_MODEL, DEFAULT_DEVICE_MODEL))
+    automatic = legacy_entry_titles(entry.data[CONF_HOST]) | {
+        entry_title(current_model, entry.data[CONF_HOST], entry.data[CONF_PORT])
+    }
+    return entry_title(model, host, port) if entry.title in automatic else entry.title
 
 
 class _EntitySelectionFlowMixin:
@@ -611,7 +685,7 @@ class SkzpConfigFlow(_EntitySelectionFlowMixin, config_entries.ConfigFlow, domai
         return self.async_show_menu(
             step_id="unsupported_device",
             menu_options=["retry_connection"],
-            description_placeholders=self._unsupported_placeholders,
+            description_placeholders={**self._unsupported_placeholders, **ALERT_MARKUP},
         )
 
     async def async_step_retry_connection(
@@ -682,6 +756,7 @@ class SkzpConfigFlow(_EntitySelectionFlowMixin, config_entries.ConfigFlow, domai
                 _build_connection_schema(),
                 user_input or {},
             ),
+            description_placeholders={"guide_url": MODULE_GUIDE_URL},
             errors=errors,
         )
 
@@ -691,21 +766,17 @@ class SkzpConfigFlow(_EntitySelectionFlowMixin, config_entries.ConfigFlow, domai
         """Pozwala wybrać konfigurację szybką lub zaawansowaną."""
         if self._connection_data is None or self._device_model is None:
             return self.async_abort(reason="cannot_read_device")
-        firmware = ""
-        if self._device_firmware:
-            await async_get_translations(
-                self.hass, self.hass.config.language, "common", {DOMAIN}
-            )
-            firmware = "  \n" + translate(
-                self.hass, "common.firmware_version", version=self._device_firmware
-            )
         return self.async_show_menu(
             step_id="selection_method",
             menu_options=["quick", "advanced"],
-            description_placeholders={
-                "model": device_model_label(self._device_model),
-                "firmware": firmware,
-            },
+            description_placeholders={**ALERT_MARKUP, **await _async_controller_placeholders(
+                self.hass,
+                self._device_model,
+                self._connection_data[CONF_HOST],
+                self._connection_data[CONF_PORT],
+                self._device_firmware,
+                line_break="<br>",
+            )},
         )
 
     async def async_step_quick(
@@ -733,9 +804,17 @@ class SkzpConfigFlow(_EntitySelectionFlowMixin, config_entries.ConfigFlow, domai
         """Wyświetla główne menu zaawansowanej konfiguracji urządzenia."""
         if (result := await self._async_prepare_selection()) is not None:
             return result
+        connection = self._connection_data or {}
         return self.async_show_menu(
             step_id="init",
             menu_options=["entities", "settings", "finish"],
+            description_placeholders=await _async_controller_placeholders(
+                self.hass,
+                self._device_model,
+                connection.get(CONF_HOST),
+                connection.get(CONF_PORT),
+                self._device_firmware,
+            ),
         )
 
     async def async_step_restore_recommended(
@@ -755,10 +834,11 @@ class SkzpConfigFlow(_EntitySelectionFlowMixin, config_entries.ConfigFlow, domai
         """Zapisuje konfigurację bez dodatkowego ekranu potwierdzenia."""
         if self._connection_data is None:
             return self.async_abort(reason="cannot_read_device")
-        host = self._connection_data[CONF_HOST]
         model = self._device_model or DEFAULT_DEVICE_MODEL
         return self.async_create_entry(
-            title=f"{device_model_label(model)} ({host})",
+            title=entry_title(
+                model, self._connection_data[CONF_HOST], self._connection_data[CONF_PORT]
+            ),
             data=self._connection_data,
             options=entity_selection_options(
                 self._advanced_options, self._choices, self._disabled_entities
@@ -792,9 +872,12 @@ class SkzpConfigFlow(_EntitySelectionFlowMixin, config_entries.ConfigFlow, domai
                     return self.async_update_reload_and_abort(
                         entry,
                         unique_id=f"{host}:{port}",
-                        title=f"{device_model_label(model)} ({host})",
+                        title=_reconfigured_title(entry, model, host, port),
                         data_updates={},
                         reload_even_if_entry_is_unchanged=False,
+                        # Jawny powód: bez niego HA pokazuje własny tekst
+                        # zamiast tłumaczenia integracji.
+                        reason="reconfigure_unchanged",
                     )
 
                 try:
@@ -816,9 +899,10 @@ class SkzpConfigFlow(_EntitySelectionFlowMixin, config_entries.ConfigFlow, domai
                     return self.async_update_reload_and_abort(
                         entry,
                         unique_id=f"{host}:{port}",
-                        title=f"{device_model_label(model)} ({host})",
+                        title=_reconfigured_title(entry, model, host, port),
                         data_updates=updated_data,
                         reload_even_if_entry_is_unchanged=False,
+                        reason="reconfigure_successful",
                     )
 
         suggested_values = dict(user_input or entry.data)
@@ -834,12 +918,16 @@ class SkzpConfigFlow(_EntitySelectionFlowMixin, config_entries.ConfigFlow, domai
         )
 
 
-class SkzpOptionsFlow(ProfileFlowMixin, _EntitySelectionFlowMixin, config_entries.OptionsFlowWithReload):
+class SkzpOptionsFlow(
+    ProfileFlowMixin, ScheduleFlowMixin, _EntitySelectionFlowMixin,
+    config_entries.OptionsFlowWithReload,
+):
     """Obsługuje zmianę encji i ustawień komunikacji integracji."""
 
     def __init__(self) -> None:
         super().__init__()
         self._model: str | None = None
+        self._firmware: str | None = None
         self._choices: list[EntityChoice] | None = None
         self._disabled_entities: set[str] = set()
         self._advanced_options = _default_advanced_options()
@@ -880,6 +968,9 @@ class SkzpOptionsFlow(ProfileFlowMixin, _EntitySelectionFlowMixin, config_entrie
         if self._choices is not None:
             return
         self._model, device_data = await self._async_get_device_context()
+        self._firmware = detect_firmware_version(
+            (device_data or {}).get("DevType"), include_date=False
+        )
         retained_buffer_sensors = existing_buffer_sensor_keys(
             self.hass,
             self.config_entry.entry_id,
@@ -905,7 +996,14 @@ class SkzpOptionsFlow(ProfileFlowMixin, _EntitySelectionFlowMixin, config_entrie
         await self._async_ensure_state()
         return self.async_show_menu(
             step_id="init",
-            menu_options=["entities", "profiles", "settings", "finish"],
+            menu_options=["entities", "profiles", "schedule_select", "settings", "finish"],
+            description_placeholders=await _async_controller_placeholders(
+                self.hass,
+                self._model,
+                self.config_entry.data.get(CONF_HOST),
+                self.config_entry.data.get(CONF_PORT),
+                self._firmware,
+            ),
         )
 
     async def async_step_restore_recommended(

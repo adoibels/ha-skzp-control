@@ -5,18 +5,37 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import CONF_HOST, CONF_PORT
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ConfigEntryError, ConfigEntryNotReady
+from homeassistant.helpers import issue_registry as ir
+from .clock_check import clock_issue_id
 from .const import CONF_KNOWN_ENTITIES, DOMAIN
-from .device import SUPPORTED_DEVICE_MODELS, detect_supported_device_model
+from .device import (
+    SUPPORTED_DEVICE_MODELS,
+    detect_supported_device_model,
+    entry_title,
+    legacy_entry_titles,
+)
 from .coordinator import SkzpCoordinator
 
 _LOGGER = logging.getLogger(__name__)
 
 PLATFORMS = ["sensor", "binary_sensor", "number", "select", "button", "switch"]
 
+def _migrate_entry_title(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    """Dopisuje port do automatycznego tytułu starszego wpisu."""
+    host = entry.data[CONF_HOST]
+    for title in legacy_entry_titles(host):
+        if entry.title == title:
+            model = title[: -len(f" ({str(host).strip()})")]
+            new_title = entry_title(model, host, entry.data[CONF_PORT])
+            hass.config_entries.async_update_entry(entry, title=new_title)
+            return
+
+
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Konfiguruje integrację na podstawie wpisu konfiguracyjnego."""
     host = entry.data[CONF_HOST]
     port = entry.data[CONF_PORT]
+    _migrate_entry_title(hass, entry)
 
     skzp_client = SkzpCoordinator(
         hass,
@@ -95,3 +114,6 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     return True
 
 
+async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    """Usuwa zgłoszenia usuniętego wpisu z Napraw."""
+    ir.async_delete_issue(hass, DOMAIN, clock_issue_id(entry.entry_id))

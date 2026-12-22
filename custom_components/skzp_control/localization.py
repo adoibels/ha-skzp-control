@@ -8,7 +8,7 @@ from homeassistant.helpers.translation import (
     async_get_translations,
 )
 
-from .const import DOMAIN
+from .const import ALERT_MARKUP, DOMAIN
 
 _CIRCUIT_SENSOR_NAMES = {
     "01": "mixer_opening",
@@ -92,6 +92,8 @@ def translate(
             placeholders = {**entity_placeholders, **placeholders}
             key = ".".join(parts)
     category = key.split(".", 1)[0]
+    if category == "common":
+        placeholders = {**ALERT_MARKUP, **placeholders}
     full_key = f"component.{DOMAIN}.{key}"
     language = language or hass.config.language
     resources = async_get_cached_translations(hass, language, category, DOMAIN)

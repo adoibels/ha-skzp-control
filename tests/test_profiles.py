@@ -326,6 +326,28 @@ class ProfileImportSafetyTests(ProfileFixture, unittest.IsolatedAsyncioTestCase)
             self.assertEqual(valid, {"CH1RoomMode": text})
             self.assertFalse(skipped)
 
+    def test_circuit_modes_convert_between_text_and_numeric_models(self):
+        self.client.data.update(C012="0", C112="0")
+        for key, alias in (("C012", "CH1Mode"), ("C112", "CH2Mode")):
+            for text, number in (("Stop", "0"), ("Active", "1"), ("Timer", "2")):
+                with self.subTest(key=alias, raw=text):
+                    _, valid, skipped = profiles.prepare_profile(
+                        self.client, self.profile({alias: text}), other_model=True)
+                    # CO1 w SKZP-02/04 nie ma przez sieć trybu „Program czasowy”.
+                    expected = {} if (alias, text) == ("CH1Mode", "Timer") else {key: number}
+                    self.assertEqual(valid, expected)
+                    self.assertEqual(bool(skipped), not expected)
+        self.client.model = "SKZP-02S"
+        self.client.data = {"DevType": "SKZP-02S_V2.41", "CH1Mode": "Stop", "CH2Mode": "Stop"}
+        for key, alias in (("CH1Mode", "C012"), ("CH2Mode", "C112")):
+            for text, number in (("Stop", "0"), ("Active", "1"), ("Timer", "2")):
+                with self.subTest(key=alias, raw=number):
+                    _, valid, skipped = profiles.prepare_profile(
+                        self.client, self.profile({alias: number}), other_model=True)
+                    expected = {} if (key, text) == ("CH1Mode", "Timer") else {key: text}
+                    self.assertEqual(valid, expected)
+                    self.assertEqual(bool(skipped), not expected)
+
     def test_skip_reasons_distinguish_schedules_readings_and_unknown_keys(self):
         _, valid, skipped = profiles.prepare_profile(self.client, self.profile({
             "C042": "0000", "DHWHours": "0000", "BuFuelCaloric": "69", "C987": "123"}))

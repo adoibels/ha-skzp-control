@@ -139,7 +139,7 @@ class EntityRegressions(unittest.IsolatedAsyncioTestCase):
             operation = load_function(filename, method, dict(
                 asyncio=asyncio, HomeAssistantError=HAError, _LOGGER=logger,
                 resolve_parameter_write_key=lambda *_args: 'x', DOMAIN='skzp_control'))
-            for outcome in ('first', 'retry', 'failed_write'):
+            for outcome in ('first', 'retry', 'failed_write', 'unconfirmed'):
                 with self.subTest(platform=filename, outcome=outcome):
                     client = SimpleNamespace(
                         command_manager=CommandManager(), command_retry_delay=0,
@@ -147,12 +147,13 @@ class EntityRegressions(unittest.IsolatedAsyncioTestCase):
                         data={}, host='host', port=1, translate=lambda key, **_kwargs: key,
                         send_command=AsyncMock())
                     client.log_command_sent = SkzpCoordinator.log_command_sent.__get__(client)
-                    entity = FakeEntity(**attrs, _client=client, _attr_translation_key='sample',
+                    entity = FakeEntity(**attrs, _client=client, _attr_translation_key='sample', name='Sample',
                         _attr_translation_placeholders={},
                         async_write_ha_state=lambda: None, _apply_optimistic_state=lambda _: None)
                     entity._init_pending_change()
                     entity._async_wait_for_confirmation = AsyncMock(
-                        side_effect=[True] if outcome == 'first' else [False, True])
+                        side_effect=[True] if outcome == 'first' else
+                        [False, False] if outcome == 'unconfirmed' else [False, True])
                     if outcome == 'failed_write':
                         client.send_command.side_effect = HAError(translation_key='not_connected')
                     for name in ('_restore_controller_value', '_restore_controller_option', '_restore_controller_state'):
@@ -163,6 +164,17 @@ class EntityRegressions(unittest.IsolatedAsyncioTestCase):
                             with self.assertRaises(HAError):
                                 await operation(*args)
                         messages, records = [], []
+                    elif outcome == 'unconfirmed':
+                        with self.assertLogs('skzp_control', level='DEBUG') as logs:
+                            with self.assertRaises(HAError):
+                                await operation(*args)
+                        warnings = [record.getMessage() for record in logs.records
+                                    if record.levelname == 'WARNING']
+                        platform = filename[:-3]
+                        self.assertEqual(len(warnings), 1)
+                        self.assertIn(f'Change not confirmed: entity.{platform}.sample.name = ', warnings[0])
+                        self.assertIsNone(entity._confirmation_event)
+                        continue
                     else:
                         with self.assertLogs('skzp_control', level='DEBUG') as logs:
                             await operation(*args)
