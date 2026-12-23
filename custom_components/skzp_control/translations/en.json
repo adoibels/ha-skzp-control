@@ -1013,7 +1013,7 @@
         "description": "Submit to return to the menu."
       },
       "profile_write_error": {
-        "title": "Could not save profile",
+        "title": "Profile error",
         "description": "Submit to return to the menu."
       }
     },
@@ -1711,7 +1711,7 @@
     "profile_updated": "Last updated: {date}",
     "profile_contents_settings": "Settings: {count}",
     "profile_model_warning": "Updating from the controller or a file is unavailable.",
-    "profile_model_note": "This profile comes from a {profile_model} controller, but the current controller is a {controller_model}.",
+    "profile_model_note": "This profile comes from an {profile_model} controller, but the current controller is an {controller_model}.",
     "profile_model_send_note": "The integration only checks that the values are within the current controller's range. Send the settings if they suit this boiler.",
     "profile_contents_schedules": "Time programs: {circuits}",
     "profile_compare_file": "Profile: {saved} · File: {incoming}",
@@ -1736,7 +1736,7 @@
     "profile_no_changes": "No changes to save.",
     "profile_notice_created": "Profile created.",
     "profile_notice_copied": "Profile copy created.",
-    "profile_notice_update_other_model": "Profile “{name}” cannot be updated: it comes from a {profile_model} controller, but the current controller is a {controller_model}.",
+    "profile_notice_update_other_model": "Profile “{name}” cannot be updated: it comes from an {profile_model} controller, but the current controller is an {controller_model}.",
     "profile_notice_count_limit": "50 profiles are already saved. Delete one before adding another.",
     "profile_copy_name": "{name} (copy)",
     "profile_copy_name_number": "{name} (copy {number})",

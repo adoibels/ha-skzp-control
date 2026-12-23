@@ -12,7 +12,7 @@ from .exceptions import ConnectionClosedError, NotConnectedError
 _LOGGER = logging.getLogger(__name__)
 
 class SkzpClient:
-    # Odstęp między Pingiem a poleceniem, aby baza odebrała je w osobnych cyklach.
+    # Polecenia wysłane bez odstępu mogą zapisać w sterowniku błędną wartość.
     command_gap = 1.0
 
     def __init__(self, host, port, *, max_frame_bytes=65536, transport=None):
@@ -69,14 +69,20 @@ class SkzpClient:
         async with self._command_lock:
             if not self.available:
                 raise NotConnectedError("Not connected")
-            payload = self.protocol.encode_command(parameters, self.data)
-            delay = _remaining(self._last_ping_at, self.command_gap)
-            if delay > 0:
+            while (delay := max(
+                _remaining(self._last_command_at, self.command_gap),
+                _remaining(self._last_ping_at, self.command_gap),
+            )) > 0:
                 await asyncio.sleep(delay)
                 if not self.available:
                     raise NotConnectedError("Not connected")
-            self._last_command_at = time.monotonic()
-            await self.transport.send(payload)
+            # Token mógł się zmienić podczas oczekiwania.
+            payload = self.protocol.encode_command(parameters, self.data)
+            try:
+                await self.transport.send(payload)
+            finally:
+                # Także po nieudanym zapisie.
+                self._last_command_at = time.monotonic()
 
     async def send_ping(self) -> bool:
         """Wysyła Ping między poleceniami; False, gdy jego kolej jeszcze nie nadeszła."""
@@ -87,9 +93,12 @@ class SkzpClient:
         ):
             return False
         payload = self.protocol.encode_command({"CommandToDo": "Ping"}, self.data)
-        # Czas zapisany przed wysłaniem: polecenie czekające na blokadę go uwzględni.
+        # Przed wysłaniem, aby polecenie w tym czasie też zachowało odstęp.
         self._last_ping_at = time.monotonic()
-        await self.transport.send(payload)
+        try:
+            await self.transport.send(payload)
+        finally:
+            self._last_ping_at = time.monotonic()
         return True
 
     async def set_parameter(self, parameter, value):

@@ -355,6 +355,40 @@ class TransportTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(sum(record.levelname == 'WARNING' for record in logs.records), 1)
 
 
+    async def test_processing_error_keeps_connection_and_is_logged_once(self):
+        writer = Writer()
+        client = make_client(writer, True)
+        client._data_ready_event.clear()
+        client._update_device_firmware = Mock(side_effect=KeyError('x'), __name__='_update_device_firmware')
+        client._reconnect = AsyncMock()
+        frame = json.dumps({'FrameType': 'SkzpData', 'DevType': 'SKZP-02T'}).encode()
+        with self.assertLogs('skzp_control', level='WARNING') as logs:
+            task = asyncio.create_task(client._read_loop())
+            for _ in range(3):
+                writer.reader.feed_data(frame)
+                await asyncio.sleep(.01)
+            task.cancel()
+            await task
+        self.assertEqual(client._update_device_firmware.call_count, 3)
+        client._reconnect.assert_not_awaited()
+        self.assertTrue(client.available)
+        self.assertEqual(len(logs.records), 1)
+        self.assertIsNotNone(logs.records[0].exc_info)
+        self.assertIn('_update_device_firmware', logs.records[0].getMessage())
+        await client.disconnect()
+
+    def test_outage_from_previous_start_is_not_repeated_and_reports_recovery(self):
+        client = make_client(Writer(), True)
+        client = type(client)(client.hass, 'host', 1, 'id', {'notify_connection_restored': True},
+                              outage_active=True)
+        with patch('skzp_control.coordinator.persistent_notification.async_create') as notify:
+            client.create_no_data_notification()
+            notify.assert_not_called()
+            client._mark_data_received()
+            notify.assert_called_once()
+            self.assertEqual(notify.call_args.args[-1], client._recovery_notification_id)
+
+
 class WatchdogTests(unittest.IsolatedAsyncioTestCase):
     async def ticks(self, client, values):
         positions = iter(values)
@@ -370,14 +404,15 @@ class WatchdogTests(unittest.IsolatedAsyncioTestCase):
                 await client._watchdog_loop()
 
     async def test_restarts_only_active_silent_connection_once(self):
-        for name, connected, last_data, connected_at, times, expected in (
-            ('healthy', True, 100, 100, [127, 128, 129], 0),
-            ('silent', True, 100, 100, [130, 131, 132], 1),
-            ('offline with old data', False, 100, None, [131, 132, 133], 0),
-            ('fresh connection', True, 100, 200, [201, 215, 229], 0),
-            ('fresh but silent', True, 100, 200, [230, 231, 232], 1),
-            ('first connection', True, None, 200, [229, 230, 231], 1),
-            ('before first connection', False, None, None, [230, 231], 0),
+        for name, connected, last_data, connected_at, times, expected, notified in (
+            ('healthy', True, 100, 100, [127, 128, 129], 0, 0),
+            ('silent', True, 100, 100, [130, 131, 132], 1, 1),
+            ('offline with fresh data', False, 100, None, [127, 128, 129], 0, 0),
+            ('offline with old data', False, 100, None, [131, 132, 133], 0, 1),
+            ('fresh connection', True, 100, 200, [201, 215, 229], 0, 0),
+            ('fresh but silent', True, 100, 200, [230, 231, 232], 1, 1),
+            ('first connection', True, None, 200, [229, 230, 231], 1, 1),
+            ('before first connection', False, None, None, [230, 231], 0, 0),
         ):
             with self.subTest(scenario=name):
                 client = make_client(Writer(), True)
@@ -393,7 +428,7 @@ class WatchdogTests(unittest.IsolatedAsyncioTestCase):
                     await self.ticks(client, times)
                     self.assertEqual(abort.call_count, expected)
                     self.assertEqual(log.call_count, expected)
-                    self.assertEqual(notify.call_count, expected if client.notify_connection_lost else 0)
+                    self.assertEqual(notify.call_count, notified if client.notify_connection_lost else 0)
                 await client.disconnect()
 
     async def test_pending_reconnect_is_not_aborted(self):

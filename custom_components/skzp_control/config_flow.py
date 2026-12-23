@@ -35,6 +35,7 @@ from .const import (
     CONF_COMMAND_RETRY_COUNT,
     CONF_COMMAND_RETRY_DELAY,
     CONF_DEVICE_MODEL,
+    CONF_DISABLED_ENTITIES,
     CONF_KNOWN_ENTITIES,
     CONF_NO_DATA_TIMEOUT,
     CONF_NOTIFY_CONNECTION_LOST,
@@ -180,6 +181,11 @@ def _parse_port(value: Any) -> int:
     return port
 
 
+def _address_key(host: Any, port: Any) -> str:
+    """Zwraca adres do porównań; wielkość liter w nazwie hosta nie ma znaczenia."""
+    return f"{str(host).strip().removesuffix('.').lower()}:{int(port)}"
+
+
 async def _async_get_device_info(
     host: str, port: int
 ) -> tuple[str, dict[str, Any]]:
@@ -273,12 +279,6 @@ async def _async_get_device_info(
                 await writer.wait_closed()
             except OSError:
                 pass
-
-
-async def _async_get_device_model(host: str, port: int) -> str:
-    """Łączy się ze sterownikiem i zwraca wykryty model."""
-    model, _device_data = await _async_get_device_info(host, port)
-    return model
 
 
 @dataclass(frozen=True)
@@ -445,6 +445,30 @@ def _sync_entity_registry_selection(
                 registry_entry.entity_id,
                 disabled_by=None,
             )
+
+
+def _options_for_model(
+    hass: HomeAssistant,
+    entry: config_entries.ConfigEntry,
+    model: str,
+    device_data: Mapping[str, Any],
+) -> dict[str, Any]:
+    """Po zmianie modelu dobiera zalecane encje, których poprzedni model nie miał."""
+    options = dict(entry.options)
+    if (
+        entry.data.get(CONF_DEVICE_MODEL) in (None, model)
+        or CONF_KNOWN_ENTITIES not in options
+    ):
+        return options
+    choices = build_entity_choices(
+        model, device_data, existing_buffer_sensor_keys(hass, entry.entry_id)
+    )
+    new_entities = selectable_entity_ids(choices) - set(options[CONF_KNOWN_ENTITIES])
+    disabled = set(options.get(CONF_DISABLED_ENTITIES, [])) | (
+        recommended_disabled_entities(choices, device_data) & new_entities
+    )
+    _sync_entity_registry_selection(hass, entry, choices, disabled)
+    return entity_selection_options(options, choices, disabled)
 
 
 async def _async_controller_placeholders(
@@ -631,10 +655,12 @@ class SkzpConfigFlow(_EntitySelectionFlowMixin, config_entries.ConfigFlow, domai
     """Obsługuje formularz konfiguracji integracji SKZP Control."""
 
     VERSION = 1
+    MINOR_VERSION = 2
 
     def __init__(self) -> None:
         super().__init__()
         self._connection_data: dict[str, Any] | None = None
+        self._connection_input: dict[str, Any] | None = None
         self._device_model: str | None = None
         self._device_firmware: str | None = None
         self._choices: list[EntityChoice] = []
@@ -649,6 +675,16 @@ class SkzpConfigFlow(_EntitySelectionFlowMixin, config_entries.ConfigFlow, domai
         if self._connection_data is None or self._device_model is None:
             return self.async_abort(reason="cannot_read_device")
         return None
+
+    @callback
+    def _address_in_use(self, host: str, port: int) -> bool:
+        """Sprawdza, czy adresu używa inny wpis integracji."""
+        return any(
+            entry.entry_id != self.context.get("entry_id")
+            and _address_key(entry.data[CONF_HOST], entry.data[CONF_PORT])
+            == _address_key(host, port)
+            for entry in self._async_current_entries(include_ignore=False)
+        )
 
     @callback
     def _clear_frame_download(self) -> None:
@@ -722,6 +758,9 @@ class SkzpConfigFlow(_EntitySelectionFlowMixin, config_entries.ConfigFlow, domai
             except ValueError:
                 errors[CONF_PORT] = "invalid_port"
             if not errors:
+                # Przed połączeniem, bo moduł może przyjmować tylko jedno.
+                if self._address_in_use(host, port):
+                    return self.async_abort(reason="already_configured")
                 try:
                     model, device_data = await _async_get_device_info(host, port)
                 except CannotConnectError:
@@ -729,11 +768,12 @@ class SkzpConfigFlow(_EntitySelectionFlowMixin, config_entries.ConfigFlow, domai
                 except CannotReadDeviceError:
                     errors["base"] = "cannot_read_device"
                 except UnsupportedDeviceError as err:
+                    self._connection_input = dict(user_input)
                     self._prepare_unsupported_device(err)
                     return await self.async_step_unsupported_device()
                 else:
                     # Identyfikator ustawiamy po prawidłowym wykryciu sterownika.
-                    await self.async_set_unique_id(f"{host}:{port}")
+                    await self.async_set_unique_id(_address_key(host, port))
                     self._abort_if_unique_id_configured()
                     self._device_model = model
                     self._device_firmware = detect_firmware_version(
@@ -754,7 +794,7 @@ class SkzpConfigFlow(_EntitySelectionFlowMixin, config_entries.ConfigFlow, domai
             step_id="user",
             data_schema=self.add_suggested_values_to_schema(
                 _build_connection_schema(),
-                user_input or {},
+                user_input or self._connection_input or {},
             ),
             description_placeholders={"guide_url": MODULE_GUIDE_URL},
             errors=errors,
@@ -863,15 +903,15 @@ class SkzpConfigFlow(_EntitySelectionFlowMixin, config_entries.ConfigFlow, domai
             except ValueError:
                 errors[CONF_PORT] = "invalid_port"
             if not errors:
-                current_host = str(entry.data[CONF_HOST]).strip()
-                current_port = int(entry.data[CONF_PORT])
-                if host == current_host and port == current_port:
+                if _address_key(host, port) == _address_key(
+                    entry.data[CONF_HOST], entry.data[CONF_PORT]
+                ):
                     model = str(
                         entry.data.get(CONF_DEVICE_MODEL, DEFAULT_DEVICE_MODEL)
                     )
                     return self.async_update_reload_and_abort(
                         entry,
-                        unique_id=f"{host}:{port}",
+                        unique_id=_address_key(host, port),
                         title=_reconfigured_title(entry, model, host, port),
                         data_updates={},
                         reload_even_if_entry_is_unchanged=False,
@@ -880,13 +920,16 @@ class SkzpConfigFlow(_EntitySelectionFlowMixin, config_entries.ConfigFlow, domai
                         reason="reconfigure_unchanged",
                     )
 
+                if self._address_in_use(host, port):
+                    return self.async_abort(reason="already_configured")
                 try:
-                    model = await _async_get_device_model(host, port)
+                    model, device_data = await _async_get_device_info(host, port)
                 except CannotConnectError:
                     errors["base"] = "cannot_connect"
                 except CannotReadDeviceError:
                     errors["base"] = "cannot_read_device"
                 except UnsupportedDeviceError as err:
+                    self._connection_input = dict(user_input)
                     self._prepare_unsupported_device(err)
                     return await self.async_step_unsupported_device()
                 else:
@@ -895,17 +938,17 @@ class SkzpConfigFlow(_EntitySelectionFlowMixin, config_entries.ConfigFlow, domai
                         CONF_PORT: port,
                         CONF_DEVICE_MODEL: model,
                     }
-                    self._async_abort_entries_match(updated_data)
                     return self.async_update_reload_and_abort(
                         entry,
-                        unique_id=f"{host}:{port}",
+                        unique_id=_address_key(host, port),
                         title=_reconfigured_title(entry, model, host, port),
                         data_updates=updated_data,
+                        options=_options_for_model(self.hass, entry, model, device_data),
                         reload_even_if_entry_is_unchanged=False,
                         reason="reconfigure_successful",
                     )
 
-        suggested_values = dict(user_input or entry.data)
+        suggested_values = dict(user_input or self._connection_input or entry.data)
         if CONF_PORT in suggested_values:
             suggested_values[CONF_PORT] = str(suggested_values[CONF_PORT])
         return self.async_show_form(

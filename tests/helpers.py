@@ -99,8 +99,13 @@ class Selector:
 
 
 class FlowBoundary:
+    context = {}
+
     def __init_subclass__(cls, **kwargs):
         super().__init_subclass__()
+
+    def _async_current_entries(self, include_ignore=None):
+        return []
 
     def async_show_form(self, **kwargs):
         return {"type": "form", **kwargs}
@@ -235,27 +240,34 @@ def definition_modules():
     return result
 
 
-class Bus:
+class Updates:
+    """Odbiorcy zmian danych sterownika."""
+
     def __init__(self):
         self.listeners = []
 
-    def async_listen(self, event, handler):
-        self.listeners.append(handler)
-        return lambda: self.listeners.remove(handler)
+    def add_listener(self, listener):
+        self.listeners.append(listener)
+        return lambda: self.listeners.remove(listener)
 
     def fire(self):
-        for handler in list(self.listeners):
-            handler(None)
+        for listener in list(self.listeners):
+            listener()
+
+    def fire_soon(self):
+        """Symuluje ramkę odebraną po zakończeniu wysyłania."""
+        asyncio.get_running_loop().call_soon(self.fire)
 
 
 def client(data=None):
+    updates = Updates()
     return SimpleNamespace(
         data={"DevType": "SKZP-05S_V5.71", "BoilerTempCmd": "6000",
               "C030": "3000", "C031": "0", "D200": "0", **(data or {})},
         model="SKZP-05S", available=True, host="test", port=1,
-        hass=SimpleNamespace(bus=Bus()), update_event="update",
+        hass=SimpleNamespace(), updates=updates, async_add_listener=updates.add_listener,
         command_manager=CommandManager(), command_retry_count=1,
-        command_retry_delay=0, command_confirmation_timeout=0.005,
+        command_retry_delay=0, command_confirmation_timeout=0.05,
         log_command_sent=Mock(), translate=lambda key, **kwargs: key,
     )
 
@@ -310,6 +322,8 @@ def load_profile_flow():
     env = {key: value for key, value in vars(profiles).items() if not key.startswith("_")}
     env.update((key, value) for key, value in vars(schedules).items() if not key.startswith("_"))
     env.update(__name__=__name__, __package__="skzp_control", DOMAIN="skzp_control", Store=MemoryStore,
+               HomeAssistantError=support.HAError,
+               PROFILE_STORAGE_VERSION=const.PROFILE_STORAGE_VERSION, PROFILE_STORES=const.PROFILE_STORES,
                translate=translated, PAGE_ORDER=entity_layout.PAGE_ORDER, ALERT_MARKUP=const.ALERT_MARKUP,
                BUFFER_CONTROL_KEYS=device.BUFFER_CONTROL_KEYS, device_model_label=device.device_model_label, detect_device_model=device.detect_device_model,
                PAGE_DHW_BUFFER=entity_layout.PAGE_DHW_BUFFER,
@@ -537,7 +551,7 @@ def attach(t, w): t._reader, t._writer = w.reader, w
 
 def make_client(w, ha=False):
     if ha:
-        c = SkzpCoordinator(SimpleNamespace(bus=SimpleNamespace(async_fire=lambda *_: None), config=SimpleNamespace(language='en')), 'host', 1, 'id', {})
+        c = SkzpCoordinator(SimpleNamespace(config=SimpleNamespace(language='en')), 'host', 1, 'id', {})
         c._set_connected(True)
         c._data_ready_event.set()
         import time
@@ -545,5 +559,6 @@ def make_client(w, ha=False):
     else: c = SkzpClient('host', 1)
     attach(c.transport, w)
     c.transport.write_timeout = c.transport.close_timeout = .02
+    c.command_gap = 0
     c.data.update(DevId=1, DevPin=2, Token='secret')
     return c

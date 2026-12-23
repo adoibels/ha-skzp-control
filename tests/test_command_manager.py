@@ -84,10 +84,11 @@ class CommandManagerTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(self.manager.active_count, 0)
 
     async def test_event_requires_value_predicate(self):
-        event = asyncio.Event(); event.set()
-        self.assertFalse(await self.manager.wait_for_confirmation(event, .01, lambda: False))
-        event.set()
-        self.assertTrue(await self.manager.wait_for_confirmation(event, .01, lambda: True))
+        event = asyncio.Event()
+        asyncio.get_running_loop().call_soon(event.set)
+        self.assertFalse(await self.manager.wait_for_confirmation(event, .1, lambda: False))
+        asyncio.get_running_loop().call_soon(event.set)
+        self.assertTrue(await self.manager.wait_for_confirmation(event, .1, lambda: True))
         event.clear()
         self.assertFalse(await self.manager.wait_for_confirmation(event, .001, lambda: True))
 
@@ -110,6 +111,11 @@ class CommandManagerTests(unittest.IsolatedAsyncioTestCase):
         self.current = False
         event.set()
         self.assertFalse(await asyncio.wait_for(task, .2))
+
+    async def test_superseded_change_does_not_wait_for_confirmation(self):
+        self.current = False
+        self.assertFalse(await asyncio.wait_for(self.manager.wait_for_confirmation(
+            asyncio.Event(), 60, lambda: True, is_current=lambda: self.current), .2))
 
     async def test_independent_commands_confirm_concurrently(self):
         first_waiting = asyncio.Event(); release = asyncio.Event()

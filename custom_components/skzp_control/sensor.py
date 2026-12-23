@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING, Any
 
 from homeassistant.components.sensor import SensorDeviceClass, SensorEntity
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.core import Event, HomeAssistant, callback
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity import EntityCategory
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
@@ -277,6 +277,8 @@ async def async_setup_entry(
         len(entities),
         client.model,
     )
+
+
 class SkzpSensor(SensorEntity):
     """Wartość odczytana ze sterownika."""
 
@@ -325,13 +327,8 @@ class SkzpSensor(SensorEntity):
     async def async_added_to_hass(self) -> None:
         """Uruchamia nasłuchiwanie danych po dodaniu encji do HA."""
         await super().async_added_to_hass()
-        self.async_on_remove(
-            self._client.hass.bus.async_listen(
-                self._client.update_event,
-                self._handle_data_update,
-            )
-        )
-        self._handle_data_update(None)
+        self.async_on_remove(self._client.async_add_listener(self._handle_data_update))
+        self._handle_data_update()
 
     @callback
     def async_entity_id_changed(self, old_entity_id: str) -> None:
@@ -339,7 +336,7 @@ class SkzpSensor(SensorEntity):
         super().async_entity_id_changed(old_entity_id)
 
     @callback
-    def _handle_data_update(self, _event: Event | None) -> None:
+    def _handle_data_update(self) -> None:
         raw_value = get_parameter_value(
             self._client.data,
             _raw_data_source_key(self._key),
@@ -512,7 +509,7 @@ class SkzpFuelTimeSensor(SkzpSensor, RestoreEntity):
         return estimated_daily_kg
 
     @callback
-    def _handle_data_update(self, _event: Event | None) -> None:
+    def _handle_data_update(self) -> None:
         data = self._client.data
         remaining_fuel_kg = _fuel_number(
             get_parameter_value(data, "B062"), SENSOR_MAP["B062"]["divider"]

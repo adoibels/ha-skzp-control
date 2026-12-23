@@ -247,6 +247,7 @@ class BufferTests(unittest.IsolatedAsyncioTestCase):
                     data={"DevType": f"SKZP-05S_V{version}", "D203": "6000", "D204": "500"})
                 env = {**vars(device), "asyncio": asyncio, "DOMAIN": "skzp_control",
                        "CONF_HOST": "host", "CONF_PORT": "port", "CONF_KNOWN_ENTITIES": "known_entities",
+                       "DATA_OUTAGES": "skzp_control_outages",
                        "SkzpCoordinator": Mock(return_value=client)}
                 load_functions("__init__.py", {"async_setup_entry", "_migrate_entry_title"}, env)
                 setup = env["async_setup_entry"]

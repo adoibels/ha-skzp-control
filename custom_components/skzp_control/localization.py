@@ -10,6 +10,10 @@ from homeassistant.helpers.translation import (
 
 from .const import ALERT_MARKUP, DOMAIN
 
+# Własna kopia tekstów: po aktualizacji plików HA czyści swoją pamięć tłumaczeń,
+# a działająca integracja potrzebuje ich do ponownego uruchomienia.
+_LOADED_TEXTS: dict[tuple[str, str], dict[str, str]] = {}
+
 _CIRCUIT_SENSOR_NAMES = {
     "01": "mixer_opening",
     "06": "mixer_supply_temp",
@@ -74,7 +78,19 @@ async def async_load_localizations(hass: HomeAssistant) -> None:
     """Ładuje tłumaczenia HA przed uruchomieniem komunikacji."""
     for language in dict.fromkeys(("en", hass.config.language)):
         for category in ("common", "entity", "options"):
-            await async_get_translations(hass, language, category, {DOMAIN})
+            _LOADED_TEXTS[language, category] = dict(
+                await async_get_translations(hass, language, category, {DOMAIN})
+            )
+
+
+def _find_text(
+    hass: HomeAssistant, language: str, category: str, full_key: str
+) -> str | None:
+    """Szuka tekstu w pamięci HA, a potem we własnej kopii."""
+    text = async_get_cached_translations(hass, language, category, DOMAIN).get(full_key)
+    if text is None:
+        text = _LOADED_TEXTS.get((language, category), {}).get(full_key)
+    return text
 
 
 def translate(
@@ -84,7 +100,7 @@ def translate(
     language: str | None = None,
     **placeholders: object,
 ) -> str:
-    """Zwraca tekst z pamięci HA, z angielskim językiem zapasowym."""
+    """Zwraca tekst w wybranym języku, z angielskim językiem zapasowym."""
     if key.startswith("entity."):
         parts = key.split(".", 3)
         if len(parts) == 4:
@@ -96,9 +112,9 @@ def translate(
         placeholders = {**ALERT_MARKUP, **placeholders}
     full_key = f"component.{DOMAIN}.{key}"
     language = language or hass.config.language
-    resources = async_get_cached_translations(hass, language, category, DOMAIN)
-    text = resources.get(full_key)
+    text = _find_text(hass, language, category, full_key)
     if text is None:
-        english = async_get_cached_translations(hass, "en", category, DOMAIN)
-        text = english.get(full_key, key)
+        text = _find_text(hass, "en", category, full_key)
+    if text is None:
+        text = key
     return text.format(**placeholders) if placeholders else text

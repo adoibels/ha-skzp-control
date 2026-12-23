@@ -14,7 +14,7 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.core import callback
 
 from .const import (
-    CONF_BOILER_TEMP_MAX, DEFAULT_BOILER_TEMP_MAX, MIN_BOILER_TEMP_MAX,
+    CONF_BOILER_TEMP_MAX, DEFAULT_BOILER_TEMP_MAX, DOMAIN, MIN_BOILER_TEMP_MAX,
     MAX_BOILER_TEMP_MAX,
 )
 from .device import SUPPORTED_DEVICE_MODELS, detect_device_model
@@ -24,7 +24,7 @@ from .parameter_resolver import (
 )
 from .schedule_write import ScheduleWriteError, async_write_schedule_fields
 from .schedules import (
-    PROGRAM_COUNT, SCHEDULE_CIRCUITS, SCHEDULE_KEYS, ScheduleFields, expand_schedule_params,
+    PROGRAM_COUNT, SCHEDULE_CIRCUITS, ScheduleFields, expand_schedule_params,
     get_schedule_fields, parse_schedule_value, program_summary, schedule_field,
     schedule_profile_fields, schedule_profile_value,
 )
@@ -204,6 +204,11 @@ def profile_value(data, key: str) -> Any:
     if not isinstance(days, str) or not isinstance(hours, str):
         return None
     return schedule_profile_value(days, hours)
+
+
+def profile_storage_key(entry_id: str) -> str:
+    """Nazwa pliku HA z profilami danego wpisu."""
+    return f"{DOMAIN}.profiles.{entry_id}"
 
 
 def is_schedule_setting(setting: Setting) -> bool:
@@ -511,18 +516,17 @@ async def apply_profile(client, options, profile: dict, selected: dict,
                     return False
 
             @callback
-            def update(_event):
+            def update():
                 if sent and matches():
                     event.set()
 
-            remove = client.hass.bus.async_listen(client.update_event, update)
+            remove = client.async_add_listener(update)
             try:
                 async def send(retry_number):
                     nonlocal sent, in_flight
                     if not client.available or client.data.get("DevType") != identity:
                         raise ValueError("profile_offline")
                     validate_profile_limit(catalog, options, selected, boiler_limit_override)
-                    event.clear()
                     sent = True
                     in_flight = key
                     write_key = resolve_parameter_write_key(client.data, key)
@@ -560,6 +564,10 @@ async def apply_profile(client, options, profile: dict, selected: dict,
         raise
     except ValueError as err:
         result["error"] = str(err)
+        # Wysłana nastawa mogła dotrzeć do sterownika mimo przerwania.
+        if in_flight is not None and in_flight in result["remaining"]:
+            result["failed"].append(in_flight)
+            result["remaining"].remove(in_flight)
     except HomeAssistantError:
         result["error"] = "profile_send_failed"
         if in_flight is not None:

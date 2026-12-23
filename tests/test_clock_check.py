@@ -166,7 +166,7 @@ class CoordinatorClockIssueTests(unittest.TestCase):
 
     def test_remove_entry_deletes_issue(self):
         init = import_module("skzp_control.__init__")
-        hass = SimpleNamespace()
+        hass = SimpleNamespace(data={})
         asyncio.run(init.async_remove_entry(hass, SimpleNamespace(entry_id="entry")))
         ir.async_delete_issue.assert_called_once_with(
             hass, "skzp_control", clock_issue_id("entry"))

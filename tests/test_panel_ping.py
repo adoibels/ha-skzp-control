@@ -104,11 +104,9 @@ class CoordinatorPingTests(unittest.IsolatedAsyncioTestCase):
 
 
 class PendingTimeoutTests(unittest.TestCase):
-    def test_protection_time_includes_ping_gap_for_each_attempt(self):
+    def test_protection_time_includes_command_gap_for_each_attempt(self):
         hass = SimpleNamespace(config=SimpleNamespace(language="pl"))
-        self.assertEqual(SkzpCoordinator(hass, "host", 1, "entry", {}).command_pending_timeout, 11)
-        client = SkzpCoordinator(hass, "host", 1, "entry", {"panel_connection_indicator": True})
-        self.assertEqual(client.command_pending_timeout, 13)
+        self.assertEqual(SkzpCoordinator(hass, "host", 1, "entry", {}).command_pending_timeout, 19)
 
 
 class PingLifecycleTests(unittest.IsolatedAsyncioTestCase):
@@ -125,8 +123,7 @@ class PingLifecycleTests(unittest.IsolatedAsyncioTestCase):
             writer.close()
 
         server = await asyncio.start_server(controller, "127.0.0.1", 0)
-        hass = SimpleNamespace(bus=SimpleNamespace(async_fire=lambda *_: None),
-                               config=SimpleNamespace(language="en"))
+        hass = SimpleNamespace(config=SimpleNamespace(language="en"))
         client = SkzpCoordinator(hass, "127.0.0.1", server.sockets[0].getsockname()[1],
                                  "entry", options)
         try:

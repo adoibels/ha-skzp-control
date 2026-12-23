@@ -12,6 +12,9 @@ from .const import DOMAIN
 class PendingChangeMixin:
     """Chroni lokalny stan encji przed starszymi odczytami sterownika."""
 
+    # Klucz sterownika, pod którym inne encje widzą oczekującą wartość.
+    _pending_key: str | None = None
+
     def _init_pending_change(self) -> None:
         self._send_generation = 0
         self._pending_target: Any = None
@@ -33,6 +36,10 @@ class PendingChangeMixin:
             if not hasattr(client, "pending_entities"):
                 client.pending_entities = set()
             client.pending_entities.add(id(self))
+            if self._pending_key is not None:
+                if not hasattr(client, "pending_targets"):
+                    client.pending_targets = {}
+                client.pending_targets[self._pending_key] = target
         self._send_generation += 1
         if self._confirmation_event is not None:
             self._confirmation_event.set()
@@ -66,6 +73,7 @@ class PendingChangeMixin:
         client = getattr(self, "_client", None)
         if client is not None:
             getattr(client, "pending_entities", set()).discard(id(self))
+            getattr(client, "pending_targets", {}).pop(self._pending_key, None)
         self._pending_target = None
         self._pending_until = None
         self._confirmation_event = None

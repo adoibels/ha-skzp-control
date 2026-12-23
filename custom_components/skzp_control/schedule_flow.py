@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
 import voluptuous as vol
@@ -51,6 +51,19 @@ class _ScheduleSelection:
     circuit: str
     index: int
     original: ScheduleProgram
+    # Program z nieudanego zapisu; część jego pól mogła już trafić do sterownika.
+    attempted: ScheduleProgram | None = None
+
+    def current(self) -> ScheduleProgram:
+        """Program, z którym porównujemy formularz, także po częściowym zapisie."""
+        if self.attempted is not None:
+            programs = decode_schedules(self.client.data).get(self.circuit)
+            if programs and all(
+                value in (self.original[field], self.attempted[field])
+                for field, value in programs[self.index].items()
+            ):
+                return programs[self.index]
+        return self.original
 
 
 class ScheduleFlowMixin:
@@ -360,13 +373,15 @@ class ScheduleFlowMixin:
                 labels.update(schedule_range_placeholders(err))
             else:
                 program: ScheduleProgram = {"days": [day in days for day in _DAYS], "slots": slots}
-                if program == selection.original:
+                original = selection.current()
+                if program == original:
                     return await self.async_step_schedule_programs(
                         notice=translate(self.hass, "common.schedule_unchanged")
                     )
+                self._schedule_selection = replace(selection, original=original, attempted=program)
                 try:
                     await async_write_schedule_program(
-                        client, selection.circuit, selection.index, selection.original, program
+                        client, selection.circuit, selection.index, original, program
                     )
                 except ScheduleWriteError as err:
                     if str(err) == "schedule_conflict":

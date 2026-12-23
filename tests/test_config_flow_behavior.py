@@ -29,7 +29,7 @@ class AdvancedOptionsTests(unittest.TestCase):
             "number_send_delay": (1.0, 0.0, 10.0, 0.1, "s"),
             "command_retry_count": (1, 0, 5, 1, None),
             "command_retry_delay": (1.0, 0.0, 10.0, 0.5, "s"),
-            "command_confirm_timeout": (5.0, 3.0, 30.0, 1, "s"),
+            "command_confirm_timeout": (8.0, 5.0, 30.0, 1, "s"),
             "no_data_timeout": (30.0, 10.0, 300.0, 5, "s"),
             "reconnect_delay": (5.0, 1.0, 30.0, 1, "s"),
         }
@@ -601,9 +601,8 @@ class FlowTests(unittest.IsolatedAsyncioTestCase):
     async def test_reconfigure_uses_integration_messages(self):
         flow = self.create_flow()
         flow._get_reconfigure_entry = Mock(return_value=self.entry)
-        flow._async_abort_entries_match = Mock()
         flow.async_update_reload_and_abort = Mock(return_value={"type": "abort"})
-        self.env["_async_get_device_model"] = AsyncMock(return_value="SKZP-05S")
+        self.env["_async_get_device_info"] = AsyncMock(return_value=("SKZP-05S", {}))
         await flow.async_step_reconfigure({"host": "192.168.1.60", "port": "8899"})
         self.assertEqual(flow.async_update_reload_and_abort.call_args.kwargs["reason"],
                          "reconfigure_successful")
@@ -692,14 +691,12 @@ class FlowTests(unittest.IsolatedAsyncioTestCase):
                     flow.async_update_reload_and_abort = Mock()
                     flow.async_set_unique_id = AsyncMock()
                     self.env["_async_get_device_info"] = read = AsyncMock()
-                    self.env["_async_get_device_model"] = read_model = AsyncMock()
                     data = {"host": host, "port": port}
                     result = await getattr(flow, "async_step_" + step)(data)
                     self.assertEqual(result["step_id"], step)
                     self.assertEqual(result["errors"], expected)
                     self.assertEqual(flow.suggested_values, data)
                     read.assert_not_awaited()
-                    read_model.assert_not_awaited()
                     flow.async_set_unique_id.assert_not_awaited()
                     flow.async_update_reload_and_abort.assert_not_called()
                     self.assertEqual(self.entry.data, original)
@@ -712,17 +709,99 @@ class FlowTests(unittest.IsolatedAsyncioTestCase):
                     flow._get_reconfigure_entry = Mock(return_value=self.entry)
                     self.env["_async_get_device_info"] = read = AsyncMock(
                         side_effect=self.module.CannotConnectError())
-                    self.env["_async_get_device_model"] = read_model = AsyncMock(
-                        side_effect=self.module.CannotConnectError())
                     result = await getattr(flow, "async_step_" + step)(
                         {"host": "  " + host + "  ", "port": " 1180 "})
                     self.assertEqual(result["errors"], {"base": "cannot_connect"})
-                    if step == "user":
-                        read.assert_awaited_once_with(host, 1180)
-                        read_model.assert_not_awaited()
-                    else:
-                        read_model.assert_awaited_once_with(host, 1180)
-                        read.assert_not_awaited()
+                    read.assert_awaited_once_with(host, 1180)
+
+    async def test_address_of_another_entry_is_rejected_before_connecting(self):
+        other = SimpleNamespace(entry_id="other", data={
+            "host": "skzp.local", "port": 80, "device_model": "SKZP-02S"})
+        for step, host, port, used in (
+            ("user", "SKZP.local.", "80", True),
+            ("reconfigure", "SKZP.local", "80", True),
+            ("user", "skzp.local", "81", False),
+            ("reconfigure", "skzp.local", "81", False),
+        ):
+            with self.subTest(step=step, host=host, port=port):
+                flow = self.create_flow()
+                flow.context = {"entry_id": "entry"} if step == "reconfigure" else {}
+                flow._get_reconfigure_entry = Mock(return_value=self.entry)
+                flow._async_current_entries = Mock(return_value=[self.entry, other])
+                self.env["_async_get_device_info"] = read = AsyncMock(
+                    side_effect=self.module.CannotConnectError())
+                result = await getattr(flow, "async_step_" + step)({"host": host, "port": port})
+                if used:
+                    self.assertEqual(result["reason"], "already_configured")
+                    read.assert_not_awaited()
+                else:
+                    self.assertEqual(result["errors"], {"base": "cannot_connect"})
+
+    async def test_host_letter_case_does_not_change_the_address(self):
+        flow = self.create_flow()
+        flow._get_reconfigure_entry = Mock(return_value=self.entry)
+        flow.async_update_reload_and_abort = Mock(return_value={"type": "abort"})
+        self.env["_async_get_device_info"] = read = AsyncMock()
+        await flow.async_step_reconfigure({"host": "Controller", "port": "80"})
+        read.assert_not_awaited()
+        saved = flow.async_update_reload_and_abort.call_args.kwargs
+        self.assertEqual(saved["reason"], "reconfigure_unchanged")
+        self.assertEqual(saved["unique_id"], "controller:80")
+
+    async def test_unsupported_device_keeps_typed_address_after_retry(self):
+        typed = {"host": "10.0.0.9", "port": "8899"}
+        for step in ("user", "reconfigure"):
+            with self.subTest(step=step):
+                flow = self.create_flow()
+                flow.source = step
+                self.env["config_entries"].SOURCE_RECONFIGURE = "reconfigure"
+                flow._get_reconfigure_entry = Mock(return_value=self.entry)
+                self.env["async_create_frame_download"] = Mock(return_value=("/url", Mock()))
+                self.env["_async_get_device_info"] = AsyncMock(
+                    side_effect=self.module.UnsupportedDeviceError("X_V9.0", {}))
+                result = await getattr(flow, "async_step_" + step)(dict(typed))
+                self.assertEqual(result["step_id"], "unsupported_device")
+                result = await flow.async_step_retry_connection()
+                self.assertEqual(result["step_id"], step)
+                self.assertEqual(flow.suggested_values, typed)
+
+    async def test_model_change_selects_recommended_new_entities_only(self):
+        choices = [entity_layout.EntityChoice(
+            platform="number", key=key, unique_suffix=key.lower(), page="ch1",
+            section=entity_layout.SECTION_CONFIGURATION, field="sample", order=(0, index),
+        ) for index, key in enumerate(("KEPT", "OFF", "NEW", "NEW_OFF"))]
+        self.env["build_entity_choices"] = Mock(return_value=choices)
+        # „KEPT” nie jest zalecane, ale użytkownik miał je włączone.
+        self.env["recommended_disabled_entities"] = Mock(
+            return_value={"number:KEPT", "number:NEW_OFF"})
+        old = {"known_entities": ["number:KEPT", "number:OFF", "number:OLD"],
+               "disabled_entities": ["number:OFF"], "boiler_temp_max": 75}
+        for stored, model, options, changed in (
+            ("SKZP-02S", "SKZP-05S", old, True),
+            ("SKZP-05S", "SKZP-05S", old, False),
+            (None, "SKZP-05S", old, False),
+            ("SKZP-02S", "SKZP-05S", {"boiler_temp_max": 75}, False),
+        ):
+            with self.subTest(stored=stored, changed=changed):
+                self.env["_sync_entity_registry_selection"] = sync = Mock()
+                self.entry.data = {"host": "controller", "port": 80, "device_model": stored}
+                self.entry.options = deepcopy(options)
+                flow = self.create_flow()
+                flow._get_reconfigure_entry = Mock(return_value=self.entry)
+                flow.async_update_reload_and_abort = Mock(return_value={"type": "abort"})
+                self.env["_async_get_device_info"] = AsyncMock(return_value=(model, {"x": 1}))
+                await flow.async_step_reconfigure({"host": "10.0.0.2", "port": "80"})
+                saved = flow.async_update_reload_and_abort.call_args.kwargs["options"]
+                if not changed:
+                    self.assertEqual(saved, options)
+                    sync.assert_not_called()
+                    continue
+                self.assertEqual(saved["disabled_entities"], ["number:NEW_OFF", "number:OFF"])
+                self.assertEqual(saved["known_entities"], [
+                    "number:KEPT", "number:NEW", "number:NEW_OFF", "number:OFF", "number:OLD"])
+                self.assertEqual(saved["boiler_temp_max"], 75)
+                sync.assert_called_once_with(
+                    flow.hass, self.entry, choices, {"number:OFF", "number:NEW_OFF"})
 
 
 if __name__ == "__main__":

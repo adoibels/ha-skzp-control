@@ -241,7 +241,7 @@ class FuelTimeSensorTests(unittest.IsolatedAsyncioTestCase):
         self.now = 100_000.0
         class SensorBoundary(SimpleNamespace):
             async def async_added_to_hass(self):
-                self._handle_data_update(None)
+                self._handle_data_update()
 
         env = dict(
             SkzpSensor=SensorBoundary, RestoreEntity=object, math=math,
@@ -288,7 +288,7 @@ class FuelTimeSensorTests(unittest.IsolatedAsyncioTestCase):
         ):
             with self.subTest(raw=raw, daily=daily):
                 sensor = self.sensor(raw, daily)
-                sensor._handle_data_update(None)
+                sensor._handle_data_update()
                 self.assertEqual(sensor._attr_native_value, expected)
                 self.assertEqual(sensor._attr_available, available)
 
@@ -302,14 +302,14 @@ class FuelTimeSensorTests(unittest.IsolatedAsyncioTestCase):
             with self.subTest(mode=mode):
                 self.now += 3600
                 sensor._client.data.update(DevStatus=mode, Bu24hFuel=daily)
-                sensor._handle_data_update(None)
+                sensor._handle_data_update()
                 self.assertEqual(sensor._attr_native_value, 2.5)
 
         restarted = self.sensor('500', '0', 'STO', sensor.extra_restore_state_data)
         await restarted.async_added_to_hass()
         self.assertEqual(restarted._attr_native_value, 5.0)
         restarted._client.data.update(DevStatus='ROZ', Bu24hFuel='10')
-        restarted._handle_data_update(None)
+        restarted._handle_data_update()
         self.assertEqual(restarted._attr_native_value, 5.0)
 
         self.now += 2 * 3600
@@ -319,15 +319,15 @@ class FuelTimeSensorTests(unittest.IsolatedAsyncioTestCase):
 
         self.now += 4 * 3600
         resumed._client.data['Bu24hFuel'] = '500'
-        resumed._handle_data_update(None)
+        resumed._handle_data_update()
         self.assertEqual(resumed._attr_native_value, 4.0)
 
         self.now += 18 * 3600
         resumed._client.data['Bu24hFuel'] = '2000'
-        resumed._handle_data_update(None)
+        resumed._handle_data_update()
         self.assertEqual(resumed._attr_native_value, 2.5)
         resumed._client.available = False
-        resumed._handle_data_update(None)
+        resumed._handle_data_update()
         self.assertFalse(resumed._attr_available)
 
     def test_fuel_time_smooths_increases_and_decreases_during_normal_operation(self):
@@ -337,37 +337,37 @@ class FuelTimeSensorTests(unittest.IsolatedAsyncioTestCase):
         ):
             with self.subTest(raw_daily=raw_daily):
                 sensor = self.sensor('783', '2850')
-                sensor._handle_data_update(None)
+                sensor._handle_data_update()
                 self.now += 3
                 sensor._client.data['Bu24hFuel'] = raw_daily
-                sensor._handle_data_update(None)
+                sensor._handle_data_update()
                 self.assertAlmostEqual(sensor._attr_native_value, 78.3 / 28.5)
 
                 self.now += 3600
-                sensor._handle_data_update(None)
+                sensor._handle_data_update()
                 self.assertAlmostEqual(sensor._attr_native_value, 78.3 / hourly_rate)
                 self.now += 3600
-                sensor._handle_data_update(None)
+                sensor._handle_data_update()
                 self.assertAlmostEqual(sensor._attr_native_value, 78.3 / two_hour_rate)
 
     async def test_fuel_time_keeps_saved_consumption_during_stop_and_resumes_smoothing(self):
         sensor = self.sensor('783', '2850')
-        sensor._handle_data_update(None)
+        sensor._handle_data_update()
         estimate_before_stop = sensor._attr_native_value
         sensor._client.data.update(DevStatus='STO', Bu24hFuel='2385')
-        sensor._handle_data_update(None)
+        sensor._handle_data_update()
 
         self.now += 6 * 3600
         sensor._client.data['DevStatus'] = 'PRA'
-        sensor._handle_data_update(None)
+        sensor._handle_data_update()
         self.assertEqual(sensor._attr_native_value, estimate_before_stop)
 
         sensor._client.data['B062'] = '793'
-        sensor._handle_data_update(None)
+        sensor._handle_data_update()
         self.assertAlmostEqual(sensor._attr_native_value, 79.3 / 28.5)
 
         self.now += 3600
-        sensor._handle_data_update(None)
+        sensor._handle_data_update()
         self.assertAlmostEqual(sensor._attr_native_value, 79.3 / 26.175)
 
         self.now += 3600
@@ -376,14 +376,14 @@ class FuelTimeSensorTests(unittest.IsolatedAsyncioTestCase):
         self.assertAlmostEqual(restarted._attr_native_value, 79.3 / 26.175)
 
         self.now += 3600
-        restarted._handle_data_update(None)
+        restarted._handle_data_update()
         self.assertAlmostEqual(restarted._attr_native_value, 79.3 / 25.0125)
 
     async def test_fuel_time_resumes_smoothing_after_gap_without_stop_status(self):
         for restart in (False, True):
             with self.subTest(restart=restart):
                 sensor = self.sensor('783', '2850')
-                sensor._handle_data_update(None)
+                sensor._handle_data_update()
                 original_estimate = sensor._attr_native_value
 
                 if restart:
@@ -392,34 +392,34 @@ class FuelTimeSensorTests(unittest.IsolatedAsyncioTestCase):
                     await sensor.async_added_to_hass()
                 else:
                     sensor._client.available = False
-                    sensor._handle_data_update(None)
+                    sensor._handle_data_update()
                     self.now += 3 * 3600
                     sensor._client.available = True
                     sensor._client.data.update(Bu24hFuel='2385', DevStatus='')
-                    sensor._handle_data_update(None)
+                    sensor._handle_data_update()
                     sensor._client.data['DevStatus'] = 'PRA'
 
                 self.assertEqual(sensor._attr_native_value, original_estimate)
                 self.now += 3600
-                sensor._handle_data_update(None)
+                sensor._handle_data_update()
                 self.assertAlmostEqual(sensor._attr_native_value, 78.3 / 26.175)
                 self.now += 3600
-                sensor._handle_data_update(None)
+                sensor._handle_data_update()
                 self.assertAlmostEqual(sensor._attr_native_value, 78.3 / 25.0125)
 
     def test_fuel_time_without_history_needs_three_hours_of_new_burn(self):
         sensor = self.sensor('240', '0', 'STO')
-        sensor._handle_data_update(None)
+        sensor._handle_data_update()
         sensor._client.data.update(DevStatus='ROZ', Bu24hFuel='10')
-        sensor._handle_data_update(None)
+        sensor._handle_data_update()
 
         self.now += 3 * 3600 - 1
         sensor._client.data.update(DevStatus='PRA', Bu24hFuel='150')
-        sensor._handle_data_update(None)
+        sensor._handle_data_update()
         self.assertTrue(sensor._attr_available)
         self.assertIsNone(sensor._attr_native_value)
         self.now += 1
-        sensor._handle_data_update(None)
+        sensor._handle_data_update()
         self.assertEqual(sensor._attr_native_value, 2.0)
 
 
@@ -465,7 +465,7 @@ class SensorDecoderTests(unittest.TestCase):
         entity = SimpleNamespace(_client=SimpleNamespace(data={'special':'7'},available=True),
             _key='special', _decoder=lambda raw:raw, _is_temperature=False, async_write_ha_state=lambda: calls.append('state'),
             _apply_divider=lambda raw: calls.append('divider'))
-        fn(entity, None)
+        fn(entity)
         self.assertEqual(entity._attr_native_value, '7')
         self.assertEqual(calls, ['state'])
 
@@ -476,5 +476,5 @@ class SensorDecoderTests(unittest.TestCase):
         entity = SimpleNamespace(_client=SimpleNamespace(data={'plain':'123'},available=True),
             _key='plain', _decoder=None, _is_temperature=False, async_write_ha_state=lambda: None,
             _apply_divider=lambda raw:float(raw)/10)
-        fn(entity, None)
+        fn(entity)
         self.assertEqual(entity._attr_native_value, 12.3)

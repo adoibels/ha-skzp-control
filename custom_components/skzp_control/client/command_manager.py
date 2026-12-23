@@ -26,18 +26,17 @@ class CommandManager:
         self, event: asyncio.Event, timeout: float, matches: Callable[[], bool],
         *, is_current: Callable[[], bool] | None = None,
     ) -> bool:
-        """Czeka na aktualne potwierdzenie, pomijając nieaktualne sygnały."""
+        """Czeka na potwierdzenie z ramki odebranej po wywołaniu."""
         try:
             async with asyncio.timeout(timeout):
-                while True:
-                    await event.wait()
-                    if is_current is not None and not is_current():
-                        return False
-                    if matches():
-                        return True
+                while is_current is None or is_current():
                     event.clear()
+                    await event.wait()
+                    if (is_current is None or is_current()) and matches():
+                        return True
         except TimeoutError:
-            return False
+            pass
+        return False
 
     async def _execute(
         self, *, send: Callable[[int], Awaitable[None]],

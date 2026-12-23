@@ -213,7 +213,7 @@ class ScheduleWriteTests(unittest.IsolatedAsyncioTestCase):
 
         async def send(parameters):
             self.client.data.update({key: value.upper() for key, value in parameters.items()})
-            asyncio.get_running_loop().call_soon(self.client.hass.bus.fire)
+            self.client.updates.fire_soon()
 
         self.client.send_command.side_effect = send
         with self.assertLogs("skzp_control.schedule_write", "DEBUG") as logs:
@@ -246,12 +246,12 @@ class ScheduleWriteTests(unittest.IsolatedAsyncioTestCase):
                 await self.write(self.client, "ch2", 1, self.original, self.program)
 
             self.client.data["CH2Hours"] = hours_command["CH2Hours"].upper()
-            self.client.hass.bus.fire()
+            self.client.updates.fire()
             days_command = await asyncio.wait_for(sent.get(), 1)
             self.assertEqual(set(days_command), {"CH2Days"})
             self.assertFalse(task.done())
             self.client.data.update(days_command)
-            self.client.hass.bus.fire()
+            self.client.updates.fire()
             await task
         finally:
             if not task.done():
@@ -260,8 +260,22 @@ class ScheduleWriteTests(unittest.IsolatedAsyncioTestCase):
 
         programs = decode_schedules(self.client.data)["ch2"]
         self.assertEqual(programs, [self.programs[0], self.program, *self.programs[2:]])
-        self.assertFalse(self.client.hass.bus.listeners)
+        self.assertFalse(self.client.updates.listeners)
         self.assertFalse(self.client.schedule_write_lock.locked())
+
+    async def test_waits_in_queue_when_another_command_is_being_sent(self):
+        async def send(parameters):
+            async with self.client._command_lock:
+                self.client.data.update(parameters)
+            self.client.updates.fire_soon()
+
+        self.client.send_command.side_effect = send
+        await self.client._command_lock.acquire()
+        task = asyncio.create_task(self.write(self.client, "ch2", 1, self.original, self.program))
+        await asyncio.sleep(0)
+        self.client._command_lock.release()
+        await task
+        self.assertEqual(decode_schedules(self.client.data)["ch2"][1], self.program)
 
     async def test_merges_current_other_program_but_rejects_conflicting_selected_program(self):
         fields = get_schedule_fields(self.client.data, "ch2")
@@ -271,7 +285,7 @@ class ScheduleWriteTests(unittest.IsolatedAsyncioTestCase):
 
         async def send(parameters):
             self.client.data.update(parameters)
-            self.client.hass.bus.fire()
+            self.client.updates.fire_soon()
 
         self.client.send_command.side_effect = send
         await self.write(self.client, "ch2", 1, self.original, self.program)
@@ -287,7 +301,7 @@ class ScheduleWriteTests(unittest.IsolatedAsyncioTestCase):
 
         async def send(parameters):
             self.client.data.update(parameters)
-            self.client.hass.bus.fire()
+            self.client.updates.fire_soon()
 
         self.client.send_command.side_effect = send
         await self.write(self.client, "ch2", 1, self.original, self.program)
@@ -296,16 +310,41 @@ class ScheduleWriteTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual(decode_schedules(self.client.data)["ch2"][1], self.program)
 
-    async def test_missing_confirmation_does_not_trigger_extra_writes(self):
+    async def test_missing_confirmation_repeats_only_hours(self):
         with self.assertLogs("skzp_control.schedule_write", "WARNING") as logs, \
                 self.assertRaisesRegex(ScheduleWriteError, "schedule_hours_not_confirmed"):
             await self.write(self.client, "ch2", 1, self.original, self.program)
         self.assertEqual(len(logs.output), 1)
         self.assertIn("Change not confirmed: common.profile_schedule_name, hours (CH2Hours)", logs.output[0])
-        self.client.send_command.assert_awaited_once()
-        self.assertEqual(set(self.client.send_command.await_args.args[0]), {"CH2Hours"})
-        self.assertFalse(self.client.hass.bus.listeners)
+        self.assertEqual([set(call.args[0]) for call in self.client.send_command.await_args_list],
+                         [{"CH2Hours"}] * (1 + self.client.command_retry_count))
+        self.assertFalse(self.client.updates.listeners)
         self.assertFalse(self.client.schedule_write_lock.locked())
+
+    async def test_lost_command_is_repeated(self):
+        lost = [True, False, True, False]
+
+        async def send(parameters):
+            if not lost.pop(0):
+                self.client.data.update(parameters)
+                self.client.updates.fire_soon()
+
+        self.client.send_command.side_effect = send
+        await self.write(self.client, "ch2", 1, self.original, self.program)
+        self.assertEqual(lost, [])
+        self.assertEqual(decode_schedules(self.client.data)["ch2"][1], self.program)
+
+    async def test_repeat_does_not_overwrite_change_made_meanwhile(self):
+        other = "0" * 48
+
+        async def send(parameters):
+            self.client.data["CH2Hours"] = other
+
+        self.client.send_command.side_effect = send
+        with self.assertRaisesRegex(ScheduleWriteError, "schedule_conflict"):
+            await self.write(self.client, "ch2", 1, self.original, self.program)
+        self.client.send_command.assert_awaited_once()
+        self.assertEqual(self.client.data["CH2Hours"], other)
 
 
 class ScheduleFlowTests(unittest.IsolatedAsyncioTestCase):
@@ -335,7 +374,7 @@ class ScheduleFlowTests(unittest.IsolatedAsyncioTestCase):
 
         async def send(parameters):
             self.client.data.update(parameters)
-            self.client.hass.bus.fire()
+            self.client.updates.fire_soon()
 
         self.client.send_command = AsyncMock(side_effect=send)
         flow_class = type("ScheduleFlow", (module.ScheduleFlowMixin, FlowBoundary), {})
@@ -484,6 +523,31 @@ class ScheduleFlowTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(programs["description_placeholders"]["mode_warning"], "")
         programs = await self.flow.async_step_schedule_dhw()
         self.assertEqual(programs["description_placeholders"]["mode_warning"], "")
+
+    async def test_previous_program_can_be_restored_after_partial_write(self):
+        await self.flow.async_step_schedule_select()
+        await self.flow.async_step_schedule_p2()
+        original = dict(self.flow.suggested_values)
+        before = dict(self.client.data)
+        self.client.command_retry_count = 0
+
+        async def hours_only(parameters):
+            if "DHWHours" in parameters:
+                self.client.data.update(parameters)
+                self.client.updates.fire_soon()
+
+        working = self.client.send_command.side_effect
+        self.client.send_command.side_effect = hours_only
+        with self.assertLogs("skzp_control.schedule_write", "WARNING"):
+            result = await self.flow.async_step_schedule_edit(
+                {"days": ["sun"], "ranges": [{"start": "10:00", "end": "11:00"}]})
+        self.assertEqual(result["errors"], {"base": "schedule_days_not_confirmed"})
+        self.assertNotEqual(self.client.data["DHWHours"], before["DHWHours"])
+        self.client.send_command.side_effect = working
+        result = await self.flow.async_step_schedule_edit(original)
+        self.assertEqual(result["step_id"], "schedule_programs")
+        self.assertIn("success", result["description_placeholders"]["notice"])
+        self.assertEqual(self.client.data, before)
 
     async def open_ch1_program(self, **data):
         self.client.data.update(C042="1" * 7 + "0" * 21, C043="1" * 48, **data)

@@ -23,7 +23,7 @@ class SocketTests(unittest.IsolatedAsyncioTestCase):
             finally:
                 writer.close(); await writer.wait_closed(); tasks.discard(task)
         server = await asyncio.start_server(controller,'127.0.0.1',0)
-        c = SkzpCoordinator(SimpleNamespace(bus=SimpleNamespace(async_fire=lambda *_:None),config=SimpleNamespace(language='en')), '127.0.0.1',server.sockets[0].getsockname()[1], 'test', {})
+        c = SkzpCoordinator(SimpleNamespace(config=SimpleNamespace(language='en')), '127.0.0.1',server.sockets[0].getsockname()[1], 'test', {})
         c.reconnect_delay=.001
         try:
             await c.start(); self.assertTrue(await c.wait_for_data(1))
