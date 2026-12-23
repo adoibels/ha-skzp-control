@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING, Any
 
 from homeassistant.components.switch import SwitchEntity
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.core import Event, HomeAssistant, callback
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity import EntityCategory
@@ -50,7 +50,6 @@ class ToggleSwitchDescription:
     icon: str
     on_value: str
     off_value: str
-
 
 
 SWITCH_DESCRIPTIONS = (
@@ -165,6 +164,8 @@ async def async_setup_entry(
         len(entities),
         model,
     )
+
+
 class SkzpSwitchBase(PendingChangeMixin, SwitchEntity):
     """Wspólna obsługa przełączników."""
 
@@ -195,21 +196,16 @@ class SkzpSwitchBase(PendingChangeMixin, SwitchEntity):
     async def async_added_to_hass(self) -> None:
         """Rozpoczyna nasłuchiwanie danych sterownika."""
         await super().async_added_to_hass()
-        self.async_on_remove(
-            self._client.hass.bus.async_listen(
-                self._client.update_event,
-                self._handle_data_update,
-            )
-        )
-        self._handle_data_update(None)
+        self.async_on_remove(self._client.async_add_listener(self._handle_data_update))
+        self._handle_data_update()
 
     @callback
     def async_entity_id_changed(self, old_entity_id: str) -> None:
-        """Obsługuje zmianę identyfikatora encji."""
+        """Wymagane od HA 2026.12 przy zmianie identyfikatora encji."""
         super().async_entity_id_changed(old_entity_id)
 
     @callback
-    def _handle_data_update(self, _event: Event | None) -> None:
+    def _handle_data_update(self) -> None:
         """Aktualizuje stan przełącznika."""
         raise NotImplementedError
 
@@ -220,7 +216,6 @@ class SkzpSwitchBase(PendingChangeMixin, SwitchEntity):
         changed = available != self._last_published_available
         self._last_published_available = available
         return changed
-
 
     def _apply_optimistic_state(self, new_state: bool) -> None:
         """Pokazuje zmianę i pomija starsze ramki."""
@@ -271,7 +266,6 @@ class SkzpSwitchBase(PendingChangeMixin, SwitchEntity):
         try:
             async def send_attempt(retry_number: int) -> None:
                 try:
-                    confirmation_event.clear()
                     await self._client.send_command(command)
                     self._client.log_command_sent(
                         self._client.translate(f"entity.switch.{self._attr_translation_key}.name", language="en", **self._attr_translation_placeholders),
@@ -373,7 +367,7 @@ class SkzpDevicePowerSwitch(SkzpSwitchBase):
         )
 
     @callback
-    def _handle_data_update(self, _event: Event | None) -> None:
+    def _handle_data_update(self) -> None:
         """Aktualizuje stan na podstawie DevStatus."""
         raw_status = self._client.data.get("DevStatus")
         dev_status = (
@@ -428,7 +422,7 @@ class SkzpToggleSwitch(SkzpSwitchBase):
         self._off_value_normalized = description.off_value.casefold()
 
     @callback
-    def _handle_data_update(self, _event: Event | None) -> None:
+    def _handle_data_update(self) -> None:
         """Aktualizuje stan na podstawie danych sterownika."""
         raw_value = get_parameter_value(self._client.data, self._data_key)
         new_state = (

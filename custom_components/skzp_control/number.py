@@ -9,9 +9,9 @@ from collections.abc import Mapping
 from decimal import Decimal
 from typing import TYPE_CHECKING, Any
 
-from homeassistant.components.number import NumberMode, RestoreNumber
+from homeassistant.components.number import NumberEntity, NumberMode
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.core import Event, HomeAssistant, callback
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity import EntityCategory
@@ -761,7 +761,9 @@ async def async_setup_entry(
         len(entities),
         client.model,
     )
-class SkzpNumber(PendingChangeMixin, RestoreNumber):
+
+
+class SkzpNumber(PendingChangeMixin, NumberEntity):
     """Parametr liczbowy sterownika."""
 
     _attr_should_poll = False
@@ -778,6 +780,7 @@ class SkzpNumber(PendingChangeMixin, RestoreNumber):
         self._client = client
         self._config_entry = config_entry
         self._key = key
+        self._pending_key = key
         self._meta = meta
         self._decimals = _decimals_for_step(meta["step"])
 
@@ -797,50 +800,42 @@ class SkzpNumber(PendingChangeMixin, RestoreNumber):
         self._init_pending_change()
         self._confirmed_value: int | float | None = None
         self._last_controller_value: int | float | None = None
+        self._value_in_range = False
+        self._last_published_available: bool | None = None
 
     async def async_added_to_hass(self) -> None:
-        """Przywraca stan i rozpoczyna nasłuchiwanie danych."""
+        """Rozpoczyna nasłuchiwanie danych sterownika."""
         await super().async_added_to_hass()
-
-        last_number_data = await self.async_get_last_number_data()
-        if last_number_data and last_number_data.native_value is not None:
-            self._attr_native_value = self._round(last_number_data.native_value)
-
-        self.async_on_remove(
-            self._client.hass.bus.async_listen(
-                self._client.update_event,
-                self._handle_data_update,
-            )
-        )
-        self._handle_data_update(None)
+        self.async_on_remove(self._client.async_add_listener(self._handle_data_update))
+        self._handle_data_update()
 
     @callback
     def async_entity_id_changed(self, old_entity_id: str) -> None:
-        """Obsługuje zmianę identyfikatora encji."""
+        """Wymagane od HA 2026.12 przy zmianie identyfikatora encji."""
         super().async_entity_id_changed(old_entity_id)
 
     @callback
-    def _handle_data_update(self, _event: Event | None) -> None:
+    def _handle_data_update(self) -> None:
         """Aktualizuje wartość na podstawie danych ze sterownika."""
         if not self._client.available:
-            self.async_write_ha_state()
+            self._publish_state()
             return
 
         raw_val = get_parameter_value(self._client.data, self._key)
         if raw_val is None:
             self._has_valid_value = False
-            self.async_write_ha_state()
+            self._publish_state()
             return
 
         try:
             val = float(raw_val)
         except (TypeError, ValueError):
             self._has_valid_value = False
-            self.async_write_ha_state()
+            self._publish_state()
             return
         if not math.isfinite(val):
             self._has_valid_value = False
-            self.async_write_ha_state()
+            self._publish_state()
             return
 
         if (divider := self._meta.get("divider")) is not None:
@@ -849,16 +844,40 @@ class SkzpNumber(PendingChangeMixin, RestoreNumber):
         rounded = self._round(val)
         self._has_valid_value = True
         self._last_controller_value = rounded
+        self._check_range(rounded)
 
         if self._confirm_pending_change(rounded):
             self._confirmed_value = rounded
 
         if self._is_stale_update(val):
+            if self._last_published_available is not True:
+                self._publish_state()
             return
 
         self._confirmed_value = rounded
         self._attr_native_value = rounded
+        self._publish_state()
+
+    def _publish_state(self) -> None:
+        """Zapisuje stan w HA i zapamiętuje pokazaną dostępność."""
+        self._last_published_available = self.available
         self.async_write_ha_state()
+
+    def _check_range(self, value: int | float) -> None:
+        """Ostrzega, gdy wartość w sterowniku wyszła poza dozwolony zakres."""
+        in_range = self._attr_native_min_value <= value <= self._attr_native_max_value
+        # Niektóre nastawy stale mają nietypową wartość; istotna jest tylko zmiana.
+        if self._value_in_range and not in_range:
+            _LOGGER.warning(
+                "[SKZP Control] %s:%s — Controller reports a value outside the allowed range: "
+                "%s = %s (allowed %s to %s). Check this setting.",
+                self._client.host, self._client.port,
+                self._client.translate(f"entity.number.{self._attr_translation_key}.name", language="en", **self._attr_translation_placeholders),
+                self._format_value(value),
+                self._format_value(self._attr_native_min_value),
+                self._format_value(self._attr_native_max_value),
+            )
+        self._value_in_range = in_range
 
     def _round(self, val: float) -> int | float:
         """Zaokrągla wartość zgodnie z krokiem encji."""
@@ -928,7 +947,6 @@ class SkzpNumber(PendingChangeMixin, RestoreNumber):
 
             try:
                 async def send_attempt(retry_number: int) -> None:
-                    confirmation_event.clear()
                     command_key = resolve_parameter_write_key(self._client.data, self._key)
                     await self._client.send_command({command_key: send_val})
                     self._client.log_command_sent(
@@ -1020,11 +1038,19 @@ class SkzpNumber(PendingChangeMixin, RestoreNumber):
             delay = DEFAULT_NUMBER_SEND_DELAY
         return max(MIN_NUMBER_SEND_DELAY, min(delay, MAX_NUMBER_SEND_DELAY))
 
+    def _paired_values(self, key: str) -> list[float]:
+        """Zwraca wartość powiązanego parametru w sterowniku i jego oczekującą zmianę."""
+        values = (
+            _read_paired_value(self._client, key),
+            getattr(self._client, "pending_targets", {}).get(key),
+        )
+        return [value for value in values if value is not None]
+
     def _validate_min_max_pair(self, value: float) -> None:
         """Sprawdza zależność między wartością minimalną i maksymalną."""
         paired_max_key = _MIN_TO_MAX.get(self._key)
         if paired_max_key:
-            max_value = _read_paired_value(self._client, paired_max_key)
+            max_value = min(self._paired_values(paired_max_key), default=None)
             if max_value is not None and value > max_value:
                 raise ServiceValidationError(
                     translation_domain=DOMAIN,
@@ -1038,7 +1064,7 @@ class SkzpNumber(PendingChangeMixin, RestoreNumber):
 
         paired_min_key = _MAX_TO_MIN.get(self._key)
         if paired_min_key:
-            min_value = _read_paired_value(self._client, paired_min_key)
+            min_value = max(self._paired_values(paired_min_key), default=None)
             if min_value is not None and value < min_value:
                 raise ServiceValidationError(
                     translation_domain=DOMAIN,

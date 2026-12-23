@@ -4,6 +4,8 @@ import unittest
 
 import support  # noqa: F401  # Instaluje minimalne atrapy Home Assistant.
 
+from helpers import definition_modules
+
 from skzp_control.entity_support import (
     EntitySupportContext,
     should_create_sensor,
@@ -62,6 +64,18 @@ class EntitySupportTests(unittest.TestCase):
             fuel_caloric_as_sensor=True,
         )
         self.assertTrue(should_create_sensor("BuFuelCaloric", readable_context))
+
+    def test_burner_mode_is_not_offered_for_skzp04p(self) -> None:
+        select = definition_modules()["skzp_control.select"]
+        all_keys = {item.data_key for item in select.SELECT_DESCRIPTIONS}
+        for model in ("SKZP-02S", "SKZP-02T", "SKZP-04P", "SKZP-05S", "SKZP-05PW"):
+            with self.subTest(model=model):
+                keys = {
+                    item.data_key
+                    for item in select.get_select_descriptions(model, {"BuMode": ""})
+                }
+                expected = all_keys - {"BuMode"} if model == "SKZP-04P" else all_keys
+                self.assertEqual(keys, expected)
 
     def test_fuel_caloric_write_depends_on_controller_model(self) -> None:
         for dev_type in ("SKZP-04P_V3.08", "SKZP-05PW_V6.10"):

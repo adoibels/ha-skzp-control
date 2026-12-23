@@ -5,11 +5,16 @@ import errno
 import logging
 import socket
 import time
+from collections.abc import Callable
 
 from homeassistant.components import persistent_notification
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import issue_registry as ir
+from homeassistant.helpers.dispatcher import (
+    async_dispatcher_connect,
+    async_dispatcher_send,
+)
 from homeassistant.util import dt as dt_util
 from homeassistant.exceptions import (
     HomeAssistantError,
@@ -143,6 +148,11 @@ def _bounded_int(options, key, default, minimum, maximum) -> int:
     return max(minimum, min(value, maximum))
 
 
+def no_data_notification_id(entry_id: str) -> str:
+    """Stały identyfikator zapobiegający duplikowaniu powiadomień."""
+    return f"{DOMAIN}_no_data_{entry_id}"
+
+
 class SkzpCoordinator(SkzpClient):
     """Odbiera ramki JSON przez TCP i przekazuje aktualizacje encjom HA."""
 
@@ -153,6 +163,8 @@ class SkzpCoordinator(SkzpClient):
         port: int,
         entry_id: str,
         options: dict,
+        *,
+        outage_active: bool = False,
     ) -> None:
         super().__init__(host, port, max_frame_bytes=MAX_FRAME_BYTES)
         self.transport.write_timeout = COMMAND_WRITE_TIMEOUT_SECONDS
@@ -165,7 +177,7 @@ class SkzpCoordinator(SkzpClient):
         self._logged_device_type: str | None = None
         self._registered_firmware_version: str | None = None
         self._logged_alarms: set[str] = set()
-        self.update_event = f"{DOMAIN}_{entry_id}_data_update"
+        self._update_signal = f"{DOMAIN}_{entry_id}_data_update"
         self.schedule_write_lock = asyncio.Lock()
         self.command_retry_count = _bounded_int(
             options,
@@ -230,7 +242,9 @@ class SkzpCoordinator(SkzpClient):
         self._no_data_notification_active = False
         self._recovery_notification_active = False
         self._notification_cleanup_pending = True
-        self._outage_active = False
+        # Awaria mogła zacząć się przy poprzedniej próbie uruchomienia.
+        self._outage_active = outage_active
+        self._failed_steps: set[str] = set()
         self._connection_issue_logged = False
         self._clock_monitor = ClockDriftMonitor()
         self._clock_issue_placeholders: dict[str, str] | None = None
@@ -275,16 +289,20 @@ class SkzpCoordinator(SkzpClient):
     def command_pending_timeout(self) -> float:
         """Łączny czas ochrony wartości podczas wysyłania i ponowień."""
         attempts = self.command_retry_count + 1
-        # Każda próba może czekać na odstęp od Pingu przed wysłaniem.
-        ping_gap = self.command_gap if self.panel_ping_enabled else 0.0
+        # Każda próba może czekać na odstęp od poprzedniego polecenia.
         return (
-            (self.command_confirmation_timeout + ping_gap) * attempts
+            (self.command_confirmation_timeout + self.command_gap) * attempts
             + self.command_retry_delay * self.command_retry_count
         )
 
+    def async_add_listener(self, listener: Callable[[], None]) -> Callable[[], None]:
+        """Rejestruje odbiorcę zmian danych i zwraca funkcję, która go usuwa."""
+        return async_dispatcher_connect(self.hass, self._update_signal, listener)
+
     def _notify_entities(self) -> None:
         """Powiadamia encje o zmianie danych lub dostępności sterownika."""
-        self.hass.bus.async_fire(self.update_event)
+        # Zdarzenia z hass.bus trafiałyby do bazy danych HA przy każdej ramce.
+        async_dispatcher_send(self.hass, self._update_signal)
 
     def _set_connected(self, connected: bool) -> None:
         """Aktualizuje stan TCP i natychmiast odświeża encje."""
@@ -319,7 +337,7 @@ class SkzpCoordinator(SkzpClient):
     def log_command_sent(
         self, parameter: str, value: str, retry_number: int = 0
     ) -> None:
-        """Loguje jedno faktyczne wysłanie lub ponowienie komendy."""
+        """Loguje jedno faktyczne wysłanie lub ponowienie polecenia."""
         if retry_number:
             _LOGGER.debug(
                 "[SKZP Control] %s:%s — Command resent: %s = %s (retry %d/%d).",
@@ -406,8 +424,8 @@ class SkzpCoordinator(SkzpClient):
 
     @property
     def _notification_id(self) -> str:
-        """Stały identyfikator zapobiegający duplikowaniu powiadomień."""
-        return f"{DOMAIN}_no_data_{self.entry_id}"
+        """Identyfikator powiadomienia o utracie komunikacji."""
+        return no_data_notification_id(self.entry_id)
 
     @property
     def _recovery_notification_id(self) -> str:
@@ -511,6 +529,10 @@ class SkzpCoordinator(SkzpClient):
             await asyncio.sleep(WATCHDOG_INTERVAL_SECONDS)
 
             if not self.connected:
+                # Ponownym łączeniem zajmuje się pętla odbioru; tu tylko powiadomienie.
+                data_age = self.last_data_age
+                if data_age is not None and data_age >= self.no_data_timeout:
+                    self.create_no_data_notification()
                 continue
 
             activity_times = [
@@ -640,7 +662,7 @@ class SkzpCoordinator(SkzpClient):
         self._registered_firmware_version = version
 
     def _check_controller_clock(self, fields: dict) -> None:
-        """Zgłasza w Naprawach trwałą różnicę zegara sterownika i HA."""
+        """Zgłasza w Problemach trwałą różnicę zegara sterownika i HA."""
         if not self.clock_issue_enabled:
             # Po wyłączeniu opcji usuwamy zgłoszenie z poprzedniego działania.
             if self._clock_monitor.active is not False:
@@ -692,6 +714,20 @@ class SkzpCoordinator(SkzpClient):
         )
         self._clock_issue_placeholders = placeholders
 
+    def _run_step(self, step: Callable[..., None], *args) -> None:
+        """Wykonuje dodatkową czynność; jej błąd nie przerywa odbioru danych."""
+        try:
+            step(*args)
+        except Exception:
+            # Ramki przychodzą stale, więc pełny opis błędu trafia do logu tylko raz.
+            if step.__name__ in self._failed_steps:
+                return
+            self._failed_steps.add(step.__name__)
+            _LOGGER.exception(
+                "[SKZP Control] %s:%s — Integration error while processing data (%s).",
+                self.host, self.port, step.__name__,
+            )
+
     async def _read_loop(self) -> None:
         await self._connect()
         while True:
@@ -701,12 +737,12 @@ class SkzpCoordinator(SkzpClient):
                 for message in messages:
                     parsed = message.fields
                     if message.is_data:
-                        self._update_device_firmware(parsed)
-                        self._log_device_type_change(parsed)
+                        self._run_step(self._update_device_firmware, parsed)
+                        self._run_step(self._log_device_type_change, parsed)
                         # Najpierw wpis o pierwszej ramce lub przywróceniu, potem alarmy z tej ramki.
-                        self._mark_data_received()
-                        self._log_alarm_changes(parsed)
-                        self._check_controller_clock(parsed)
+                        self._run_step(self._mark_data_received)
+                        self._run_step(self._log_alarm_changes, parsed)
+                        self._run_step(self._check_controller_clock, parsed)
                         if "DevType" in self.data:
                             self._data_ready_event.set()
                     self._notify_entities()
@@ -728,7 +764,7 @@ class SkzpCoordinator(SkzpClient):
                 )
 
     async def send_command(self, parameters: dict, *, profile: bool = False) -> None:
-        """Wysyła komendę i tłumaczy błędy komunikacji na błędy Home Assistant."""
+        """Wysyła polecenie i tłumaczy błędy komunikacji na błędy Home Assistant."""
         dev_type = self.data.get("DevType")
         if detect_device_model(dev_type) == SKZP05T_MODEL and not (
             parameters
@@ -760,7 +796,7 @@ class SkzpCoordinator(SkzpClient):
             # Odbiór ramek może działać dalej; zerwane połączenie zgłosi pętla odbioru.
             self._log_connection_issue("Error sending command: %s", format_communication_error(err),
                                        outage=False)
-            # Szczegóły błędu są po angielsku, więc trafiają tylko do dziennika.
+            # Szczegóły błędu są po angielsku, więc trafiają tylko do logu.
             raise HomeAssistantError(translation_domain=DOMAIN,
                 translation_key="command_send_timeout" if isinstance(err, TimeoutError) else "command_send_failed",
             ) from err

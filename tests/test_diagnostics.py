@@ -40,8 +40,8 @@ class FirstFrameAndFirmwareLogTests(unittest.TestCase):
         import inspect
         import textwrap
         tree = ast.parse(textwrap.dedent(inspect.getsource(SkzpCoordinator._read_loop)))
-        calls = [node.func.attr for node in ast.walk(tree)
-                 if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)]
+        calls = [node.args[0].attr for node in ast.walk(tree)
+                 if isinstance(node, ast.Call) and ast.unparse(node.func) == "self._run_step"]
         self.assertLess(calls.index("_mark_data_received"), calls.index("_log_alarm_changes"))
 
     def test_first_frame_without_device_type_keeps_short_message(self):

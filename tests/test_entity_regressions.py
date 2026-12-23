@@ -9,7 +9,7 @@ from support import ROOT as root, HAError
 from skzp_control.client.command_manager import CommandManager
 from skzp_control.coordinator import SkzpCoordinator
 from skzp_control.pending_change import PendingChangeMixin
-from helpers import Bus, load_function
+from helpers import Updates, load_function
 
 
 LIFECYCLE_CLASSES = (
@@ -55,15 +55,12 @@ def lifecycle_entity(filename, class_name):
     module = ast.fix_missing_locations(ast.Module(body=[future, node], type_ignores=[]))
     exec(compile(module, filename, 'exec'), env)
     entity = env[class_name]()
-    bus = Bus()
-    entity._client = SimpleNamespace(
-        hass=SimpleNamespace(bus=bus), update_event='controller_update', data={},
-    )
+    updates = Updates()
+    entity._client = SimpleNamespace(async_add_listener=updates.add_listener, data={})
     entity.entity_id = f'{filename[:-3]}.original'
     entity._attr_unique_id = 'entry_parameter'
     entity._handle_data_update = Mock()
-    entity.async_get_last_number_data = AsyncMock(return_value=None)
-    return entity, bus
+    return entity, updates
 
 class FakeEntity(PendingChangeMixin, SimpleNamespace):
     pass
@@ -72,10 +69,10 @@ class EntityRegressions(unittest.IsolatedAsyncioTestCase):
     async def test_entity_id_change_preserves_listener_and_identity_all_platforms(self):
         for filename, class_name in LIFECYCLE_CLASSES:
             with self.subTest(platform=filename):
-                entity, bus = lifecycle_entity(filename, class_name)
+                entity, updates = lifecycle_entity(filename, class_name)
                 await entity.async_added_to_hass()
                 handler = entity._handle_data_update
-                handler.assert_called_once_with(None)
+                handler.assert_called_once_with()
 
                 for index in range(2):
                     old_id = entity.entity_id
@@ -84,23 +81,23 @@ class EntityRegressions(unittest.IsolatedAsyncioTestCase):
                     self.assertEqual(entity.id_changes[-1], (old_id, entity.entity_id))
                     self.assertEqual(entity.added_count, 1)
                     self.assertEqual(entity._attr_unique_id, 'entry_parameter')
-                    self.assertEqual(bus.listeners, [handler])
+                    self.assertEqual(updates.listeners, [handler])
                     self.assertEqual(len(entity.remove_callbacks), 1)
-                    bus.fire()
+                    updates.fire()
                     self.assertEqual(handler.call_count, index + 2)
 
                 for remove in entity.remove_callbacks:
                     remove()
-                self.assertFalse(bus.listeners)
+                self.assertFalse(updates.listeners)
 
     async def test_entity_id_change_preserves_pending_confirmation(self):
         for filename, class_name in LIFECYCLE_CLASSES:
             if filename not in {'number.py', 'select.py', 'switch.py'}:
                 continue
             with self.subTest(platform=filename):
-                entity, bus = lifecycle_entity(filename, class_name)
+                entity, updates = lifecycle_entity(filename, class_name)
                 entity._init_pending_change()
-                entity._handle_data_update = Mock(side_effect=lambda _event:
+                entity._handle_data_update = Mock(side_effect=lambda:
                     entity._confirm_pending_change(entity._client.data.get('value')))
                 await entity.async_added_to_hass()
                 generation, confirmation = entity._begin_pending_change(42, 5)
@@ -113,13 +110,13 @@ class EntityRegressions(unittest.IsolatedAsyncioTestCase):
                 self.assertIn(id(entity), entity._client.pending_entities)
                 self.assertFalse(confirmation.is_set())
                 entity._client.data['value'] = 42
-                bus.fire()
+                updates.fire()
                 self.assertTrue(confirmation.is_set())
                 entity._clear_pending_change()
                 self.assertFalse(entity._client.pending_entities)
                 for remove in entity.remove_callbacks:
                     remove()
-                self.assertFalse(bus.listeners)
+                self.assertFalse(updates.listeners)
 
     async def test_one_sent_or_resent_log_per_successful_write_all_platforms(self):
         cases = (

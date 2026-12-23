@@ -1,8 +1,8 @@
 """Testy tworzenia, aktualizacji, edycji i usuwania nastaw profili."""
 
 from copy import deepcopy
-import json
 import unittest
+from unittest.mock import AsyncMock, patch
 
 import support
 from helpers import ProfileFlowFixture, translation_strings
@@ -226,7 +226,7 @@ class ProfileWorkflowTests(ProfileFlowFixture, unittest.IsolatedAsyncioTestCase)
         self.assertEqual(result["errors"]["base"], "profile_invalid_pair_named")
         # Komunikat podaje, której pary dotyczy błąd.
         self.assertEqual(result["description_placeholders"]["pair"],
-                         "CO1 Mieszacz Temp. min. (50 °C) nie może być wyższa niż CO1 Mieszacz Temp. maks. (40 °C).")
+                         "CO1 Mieszacz Temp. min. (50 °C) nie może przekraczać wartości „CO1 Mieszacz Temp. maks.” (40 °C).")
         for language in ("pl", "en"):
             translation_strings(language)["options"]["error"]["profile_invalid_pair_named"].format(
                 **result["description_placeholders"])
@@ -354,6 +354,65 @@ class ProfileWorkflowTests(ProfileFlowFixture, unittest.IsolatedAsyncioTestCase)
         self.assertIn("C031", (await self.flow._profile_store().list())[pid]["params"])
         self.client.send_command.assert_not_called()
 
+    async def test_unreadable_mode_does_not_block_other_settings(self):
+        # SKZP-02 z „Programem czasowym” CO1 ustawionym na panelu wysyła pusty CH1Mode.
+        self.client.data = {"DevType": "SKZP-02S_V2.50", "CH1Mode": "", "BoilerTempCmd": "6500"}
+        self.client.model = "SKZP-02S"
+        pid = await self.add_profile({"CH1Mode": "Active", "BoilerTempCmd": "6000"})
+        view = await self.load_profile(pid)
+        self.assertEqual(view["errors"], {})
+        self.assertEqual(self.flow._profile_checked, ["BoilerTempCmd"])
+        self.assertIn("Sterownik: **?** · Profil: **", view["description_placeholders"]["value_ch1_mode"])
+        confirm = await self.flow.async_step_profile_preview(
+            self.selection(["CH1Mode", "BoilerTempCmd"]))
+        self.assertEqual(confirm["step_id"], "profile_confirm")
+        self.assertIn("Sterownik: ?", confirm["description_placeholders"]["changes"])
+
+    async def test_change_before_sending_is_explained(self):
+        pid = await self.add_profile({"BoilerTempCmd": "6000"})
+        self.client.data["BoilerTempCmd"] = "6500"
+        await self.load_profile(pid)
+        await self.flow.async_step_profile_preview(self.selection(["BoilerTempCmd"]))
+        self.client.data["BoilerTempCmd"] = "6700"
+        result = await self.flow.async_step_profile_send()
+        self.assertEqual((result["step_id"], result["errors"]),
+                         ("profile_settings", {"base": "profile_changed"}))
+        self.client.send_command.assert_not_called()
+
+    async def test_description_can_be_removed(self):
+        pid = await self.add_profile({"BoilerTempCmd": "6000"})
+        await self.pick_profile(pid)
+        await self.flow.async_step_profile_rename({"name": "Test", "description": "Opis"})
+        form = await self.flow.async_step_profile_rename()
+        field = self.field(form, "description")[0]
+        # HA pomija puste pole, a wartość z default wstawiłby z powrotem.
+        self.assertEqual(field.options, {"description": {"suggested_value": "Opis"}})
+        await self.flow.async_step_profile_rename({"name": "Test"})
+        self.assertEqual((await self.flow._profile_store().list())[pid]["_meta"]["description"], "")
+
+    async def test_error_in_new_profile_keeps_name_and_description(self):
+        await self.flow.async_step_profile_save()
+        result = await self.flow.async_step_profile_settings(
+            {"name": "Zima", "description": "Opis", **self.selection([])})
+        self.assertEqual(result["errors"], {"base": "profile_no_selection"})
+        self.assertEqual(self.field(result, "name")[0].options["default"], "Zima")
+        self.assertEqual(self.field(result, "description")[0].options["description"],
+                         {"suggested_value": "Opis"})
+
+    async def test_storage_failure_hidden_by_home_assistant_is_reported(self):
+        pid = await self.add_profile({"BoilerTempCmd": "6000"})
+        await self.pick_profile(pid)
+        store = self.flow._profile_store().store
+        with patch.object(store, "async_save", AsyncMock()), self.assertLogs(level="WARNING"):
+            result = await self.flow.async_step_profile_rename({"name": "Nowa"})
+            self.assertEqual(result["errors"], {"base": "profile_storage_error"})
+            result = await self.save_profile({"name": "Zima"})
+            self.assertEqual(result["errors"], {"base": "profile_storage_error"})
+        with patch.object(store, "async_load", AsyncMock(side_effect=support.HAError())), \
+                self.assertLogs(level="WARNING"):
+            result = await self.flow.async_step_profiles()
+        self.assertEqual(result["errors"], {"base": "profile_storage_error"})
+
     async def test_edit_helper_shows_standard_range_without_changing_user_limit(self):
         self.flow.config_entry.options["boiler_temp_max"] = 90
         pid = await self.add_profile({"BoilerTempCmd": "6000"})
@@ -367,11 +426,15 @@ class ProfileWorkflowTests(ProfileFlowFixture, unittest.IsolatedAsyncioTestCase)
 
     async def test_missing_or_invalid_current_data_never_means_identical(self):
         pid = await self.add_profile({"BoilerTempCmd": "6000"})
-        for value in (None, "bad", "NaN"):
+        self.client.data["BoilerTempCmd"] = None
+        result = await self.load_profile(pid)
+        self.assertEqual(result["errors"]["base"], "profile_comparison_unavailable")
+        for value in ("bad", "NaN"):
             self.client.data["BoilerTempCmd"] = value
             result = await self.load_profile(pid)
-            self.assertEqual(result["errors"]["base"], "profile_comparison_unavailable")
-            self.assertNotEqual(result["step_id"], "profile_unchanged")
+            self.assertEqual((result["step_id"], result["errors"]), ("profile_settings", {}))
+            self.assertIn("?", result["description_placeholders"]["value_boiler_temp_setpoint"])
+            self.assertEqual(self.flow._profile_checked, [])
         self.client.available = False
         result = await self.flow.async_step_profile_load()
         self.assertEqual(result["errors"]["base"], "profile_offline")
@@ -671,7 +734,7 @@ class ProfileWorkflowTests(ProfileFlowFixture, unittest.IsolatedAsyncioTestCase)
 
         async def send(command, **kwargs):
             self.client.data.update(command)
-            self.client.hass.bus.fire()
+            self.client.updates.fire_soon()
         self.client.send_command.side_effect = send
         # „Wyślij do sterownika” wysyła od razu, bez osobnego ekranu zgody.
         progress = await self.flow.async_step_profile_send()

@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING, Any
 
 from homeassistant.components.select import SelectEntity
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.core import Event, HomeAssistant, callback
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity import EntityCategory
@@ -21,6 +21,7 @@ from .localization import entity_translation
 from .const import DOMAIN
 from .device import (
     DEFAULT_DEVICE_MODEL,
+    SKZP04P_MODEL,
     SKZP05T_MODEL,
     build_device_info,
     get_technix_write_keys,
@@ -89,6 +90,7 @@ ROOM_MODES_TEXT = {
     "timer": "Timer",
 }
 
+
 @dataclass(frozen=True)
 class ModeSelectDescription:
     """Definicja encji wyboru."""
@@ -97,7 +99,6 @@ class ModeSelectDescription:
     data_key: str
     icon: str
     modes: dict[str, str]
-
 
 
 SELECT_DESCRIPTIONS = [
@@ -219,6 +220,12 @@ def get_select_descriptions(
             description for description in SELECT_DESCRIPTIONS
             if resolve_parameter_write_key(device_data, description.data_key) in write_keys
         ]
+    if model == SKZP04P_MODEL:
+        # Sterownik wysyła BuMode bez wartości i nie przyjmuje jego zmiany.
+        return [
+            description for description in SELECT_DESCRIPTIONS
+            if description.data_key != "BuMode"
+        ]
     return SELECT_DESCRIPTIONS
 
 
@@ -253,6 +260,8 @@ async def async_setup_entry(
         len(entities),
         client.model,
     )
+
+
 class SkzpModeSelect(PendingChangeMixin, SelectEntity):
     """Tryb pracy sterownika."""
 
@@ -289,21 +298,16 @@ class SkzpModeSelect(PendingChangeMixin, SelectEntity):
     async def async_added_to_hass(self) -> None:
         """Rozpoczyna nasłuchiwanie danych sterownika."""
         await super().async_added_to_hass()
-        self.async_on_remove(
-            self._client.hass.bus.async_listen(
-                self._client.update_event,
-                self._handle_data_update,
-            )
-        )
-        self._handle_data_update(None)
+        self.async_on_remove(self._client.async_add_listener(self._handle_data_update))
+        self._handle_data_update()
 
     @callback
     def async_entity_id_changed(self, old_entity_id: str) -> None:
-        """Obsługuje zmianę identyfikatora encji."""
+        """Wymagane od HA 2026.12 przy zmianie identyfikatora encji."""
         super().async_entity_id_changed(old_entity_id)
 
     @callback
-    def _handle_data_update(self, _event: Event | None) -> None:
+    def _handle_data_update(self) -> None:
         """Aktualizuje wybraną opcję na podstawie danych sterownika."""
         data = self._client.data
         resolved_key = resolve_parameter_key(data, self._data_key)
@@ -353,7 +357,6 @@ class SkzpModeSelect(PendingChangeMixin, SelectEntity):
         if option_changed or availability_changed or options_changed:
             self.async_write_ha_state()
 
-
     async def async_select_option(self, option: str) -> None:
         """Wysyła wybraną opcję do sterownika."""
         if option not in self._modes:
@@ -373,7 +376,6 @@ class SkzpModeSelect(PendingChangeMixin, SelectEntity):
         try:
             async def send_attempt(retry_number: int) -> None:
                 try:
-                    confirmation_event.clear()
                     command_key = resolve_parameter_write_key(self._client.data, self._data_key)
                     command = {command_key: val_to_send}
                     await self._client.send_command(command)

@@ -5,7 +5,7 @@ import logging
 
 from homeassistant.components.button import ButtonEntity
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.core import Event, HomeAssistant, callback
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.entity import EntityCategory
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
@@ -13,6 +13,7 @@ from .const import DOMAIN
 from .device import SKZP05T_MODEL, build_device_info
 
 _LOGGER = logging.getLogger(__name__)
+
 
 @dataclass(frozen=True)
 class CommandButtonDescription:
@@ -81,20 +82,16 @@ class SkzpCommandButton(ButtonEntity):
     async def async_added_to_hass(self) -> None:
         """Nasłuchuje zmian dostępności sterownika."""
         await super().async_added_to_hass()
-        self.async_on_remove(
-            self._client.hass.bus.async_listen(
-                self._client.update_event, self._handle_data_update
-            )
-        )
-        self._handle_data_update(None)
+        self.async_on_remove(self._client.async_add_listener(self._handle_data_update))
+        self._handle_data_update()
 
     @callback
     def async_entity_id_changed(self, old_entity_id: str) -> None:
-        """Obsługuje zmianę identyfikatora encji."""
+        """Wymagane od HA 2026.12 przy zmianie identyfikatora encji."""
         super().async_entity_id_changed(old_entity_id)
 
     @callback
-    def _handle_data_update(self, _event: Event | None) -> None:
+    def _handle_data_update(self) -> None:
         """Odświeża w HA dostępność przycisku."""
         self.async_write_ha_state()
 

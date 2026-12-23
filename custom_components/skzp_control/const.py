@@ -24,6 +24,9 @@ CONF_DISABLED_ENTITIES = "disabled_entities"
 CONF_KNOWN_ENTITIES = "known_entities"
 CONF_DEVICE_MODEL = "device_model"
 
+PROFILE_STORAGE_VERSION = 1
+PROFILE_STORES = f"{DOMAIN}_profiles"
+
 DEFAULT_NUMBER_SEND_DELAY = 1.0
 MIN_NUMBER_SEND_DELAY = 0.0
 MAX_NUMBER_SEND_DELAY = 10.0
@@ -36,8 +39,9 @@ DEFAULT_COMMAND_RETRY_DELAY = 1.0
 MIN_COMMAND_RETRY_DELAY = 0.0
 MAX_COMMAND_RETRY_DELAY = 10.0
 
-DEFAULT_COMMAND_CONFIRM_TIMEOUT = 5.0
-MIN_COMMAND_CONFIRM_TIMEOUT = 3.0
+# Sterownik potwierdza zmianę w ramce co 3 s, zwykle po 3–6 s od wysłania.
+DEFAULT_COMMAND_CONFIRM_TIMEOUT = 8.0
+MIN_COMMAND_CONFIRM_TIMEOUT = 5.0
 MAX_COMMAND_CONFIRM_TIMEOUT = 30.0
 
 DEFAULT_NO_DATA_TIMEOUT = 30.0
@@ -53,17 +57,14 @@ DEFAULT_NOTIFY_CONNECTION_RESTORED = False
 DEFAULT_CLOCK_ISSUE = False
 DEFAULT_PANEL_PING = False
 
-# Baza gasi kontrolkę I001 po 10 cyklach (ok. 10 s) bez polecenia Ping.
+# Sterownik gasi kropkę na panelu po ok. 10 s bez polecenia Ping.
 PING_INTERVAL_SECONDS = 5
 PING_RETRY_SECONDS = 0.2
 
 # Hassfest nie dopuszcza adresów w tłumaczeniach.
 MODULE_GUIDE_URL = "https://github.com/adoibels/ha-skzp-control#konfiguracja-modu%C5%82u"
 
-# Frontend formatuje tłumaczenia kroków jako komunikaty ICU, które odrzucają
-# znaczniki z atrybutami (INVALID_TAG). Ramki trafiają więc do tłumaczeń
-# przez symbole zastępcze, których wartości nie są parsowane. Hassfest odrzuca
-# HTML także w sekcji „common”, dlatego translate() dodaje je tam sam.
+# Tłumaczenia nie mogą zawierać HTML (ICU i hassfest), więc ramki wstawiamy symbolami zastępczymi.
 ALERT_MARKUP = {
     "alert_error": '<ha-alert alert-type="error">',
     "alert_warning": '<ha-alert alert-type="warning">',

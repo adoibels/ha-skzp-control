@@ -127,7 +127,7 @@ class ProfileTests(ProfileFixture, unittest.IsolatedAsyncioTestCase):
 
         async def confirm(command, **kwargs):
             self.client.data["C031"] = "1"
-            self.client.hass.bus.fire()
+            self.client.updates.fire_soon()
 
         self.client.send_command = AsyncMock(side_effect=confirm)
         result = await profiles.apply_profile(self.client, {}, profile, {"D200": "1"})
@@ -167,7 +167,7 @@ class ProfileTests(ProfileFixture, unittest.IsolatedAsyncioTestCase):
             self.assertTrue(kwargs["profile"])
             sent.append(command)
             self.client.data["C031"] = "1"
-            self.client.hass.bus.fire()
+            self.client.updates.fire_soon()
         self.client.send_command = send
         record = self.profile({"C031": "1"})
         record["_meta"].update(name="private_profile_name", description="private_profile_description")
@@ -178,7 +178,7 @@ class ProfileTests(ProfileFixture, unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result["saved"], ["C031"])
         self.assertEqual(result["remaining"], [])
         self.assertFalse(self.client.profile_import_active)
-        self.assertEqual(self.client.hass.bus.listeners, [])
+        self.assertEqual(self.client.updates.listeners, [])
         messages = [item.getMessage() for item in logs.records]
         self.assertTrue(messages[0].endswith("Profile sending started: selected=1."))
         self.assertTrue(messages[-1].endswith("Profile sending finished: confirmed=1, unconfirmed=0, not_sent=0."))
@@ -220,12 +220,21 @@ class ProfileTests(ProfileFixture, unittest.IsolatedAsyncioTestCase):
         self.assertFalse(any("Profile sending finished" in item.getMessage() for item in logs.records))
         self.assertFalse(self.client.profile_import_active)
         self.assertEqual(self.client.command_manager.active_count, 0)
-        self.assertFalse(self.client.hass.bus.listeners)
+        self.assertFalse(self.client.updates.listeners)
+
+    async def test_connection_lost_after_sending_marks_setting_as_unconfirmed(self):
+        async def send(*args, **kwargs):
+            self.client.available = False
+        self.client.send_command = send
+        params = {"C031": "1", "BoilerTempCmd": "6500"}
+        result = await profiles.apply_profile(self.client, {}, self.profile(params), params)
+        self.assertEqual((result["error"], result["failed"], result["remaining"]),
+                         ("profile_offline", ["C031"], ["BoilerTempCmd"]))
 
     async def test_late_confirmation_avoids_retry(self):
         def confirm():
             self.client.data["C031"] = "1"
-            self.client.hass.bus.fire()
+            self.client.updates.fire()
         async def send(*args, **kwargs):
             asyncio.get_running_loop().call_later(0.01, confirm)
         self.client.command_retry_delay = 0.03
@@ -243,7 +252,7 @@ class ProfileTests(ProfileFixture, unittest.IsolatedAsyncioTestCase):
                 async def send(command, **kwargs):
                     if "CH1ReturnProtAct" in command:
                         self.client.data["C031"] = "1"
-                        self.client.hass.bus.fire()
+                        self.client.updates.fire_soon()
                     elif cancelled:
                         raise asyncio.CancelledError()
                     else:
@@ -263,7 +272,7 @@ class ProfileTests(ProfileFixture, unittest.IsolatedAsyncioTestCase):
                 self.assertTrue(logs.records[-1].getMessage().endswith(
                     f"Profile sending {status}: confirmed=1, unconfirmed=1, not_sent=0."))
                 self.assertFalse(self.client.profile_import_active)
-                self.assertFalse(self.client.hass.bus.listeners)
+                self.assertFalse(self.client.updates.listeners)
 
     def test_pending_debounce_blocks_import_and_import_blocks_new_changes(self):
         entity = PendingChangeMixin()
@@ -377,7 +386,7 @@ class ProfileImportSafetyTests(ProfileFixture, unittest.IsolatedAsyncioTestCase)
         self.client.send_command.assert_not_called()
         async def send(command, **kwargs):
             self.client.data.update(command)
-            self.client.hass.bus.fire()
+            self.client.updates.fire_soon()
         self.client.send_command.side_effect = send
         result = await profiles.apply_profile(self.client, options, self.profile(selected), selected,
                                               boiler_limit_override=("8500", 70))

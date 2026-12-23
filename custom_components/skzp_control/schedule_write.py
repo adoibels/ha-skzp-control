@@ -21,7 +21,7 @@ class ScheduleWriteError(Exception):
 
 def _log_text(client, circuit: str, part: str, key: str,
               programs: list[tuple[int, ScheduleProgram]]) -> tuple[str, str]:
-    """Nazwa pola i czytelna wartość programów do dziennika, po angielsku."""
+    """Nazwa pola i czytelna wartość programów do logu, po angielsku."""
     def text(name, **placeholders):
         return client.translate(f"common.{name}", language="en", **placeholders)
 
@@ -48,14 +48,10 @@ async def async_write_schedule_program(
     original: ScheduleProgram,
     program: ScheduleProgram,
 ) -> None:
-    """Wyślij każde zmienione pole osobno i potwierdź jego odczyt."""
+    """Wysyła każde zmienione pole osobno i potwierdza jego odczyt."""
     if not client.available:
         raise ScheduleWriteError("schedule_unavailable")
-    if (
-        client.schedule_write_lock.locked()
-        or client._command_lock.locked()
-        or getattr(client, "profile_import_active", False)
-    ):
+    if client.schedule_write_lock.locked() or getattr(client, "profile_import_active", False):
         raise ScheduleWriteError("schedule_busy")
 
     async with client.schedule_write_lock:
@@ -72,16 +68,19 @@ async def async_write_schedule_program(
             return isinstance(actual, str) and actual.lower() == value
 
         @callback
-        def updated(_event) -> None:
+        def updated() -> None:
             received.set()
 
         async def send(attempt: int) -> None:
+            if attempt and client.data.get(key) != before:
+                # Inna zmiana w trakcie zapisu: nie nadpisujemy jej.
+                raise ScheduleWriteError("schedule_conflict")
             await client.send_command({key: value})
             client.log_command_sent(*log, attempt)
 
-        remove_listener = client.hass.bus.async_listen(client.update_event, updated)
+        remove_listener = client.async_add_listener(updated)
         try:
-            # Potwierdź godziny, zanim zmienisz dni obowiązywania programu.
+            # Najpierw potwierdzamy godziny, potem zmieniamy dni obowiązywania programu.
             for part in ("slots", "days"):
                 fields = get_schedule_fields(client.data, circuit)
                 if fields is None or not same_device():
@@ -96,8 +95,6 @@ async def async_write_schedule_program(
                     raise ScheduleWriteError("schedule_conflict")
                 if current[part] == program[part]:
                     continue
-                if client._command_lock.locked():
-                    raise ScheduleWriteError("schedule_busy")
 
                 expected = fields.with_program(index, program)
                 if part == "slots":
@@ -106,15 +103,16 @@ async def async_write_schedule_program(
                     key, value = expected.days_key, expected.days
                 log = _log_text(client, circuit, "hours" if part == "slots" else "days", key,
                                 [(index, program)])
-                received.clear()
+                before = client.data.get(key)
                 confirmed = await client.command_manager.execute(
                     send=send,
                     wait=lambda: client.command_manager.wait_for_confirmation(
                         received, client.command_confirmation_timeout, matches, is_current=same_device
                     ),
-                    is_current=lambda: True,
-                    retry_count=0,
-                    retry_delay=0,
+                    is_current=same_device,
+                    retry_count=client.command_retry_count,
+                    retry_delay=client.command_retry_delay,
+                    is_confirmed=matches,
                 )
                 if not same_device():
                     raise ScheduleWriteError("schedule_unavailable")
@@ -138,17 +136,11 @@ async def async_write_schedule_fields(
     circuit: str,
     original: ScheduleFields,
     target: ScheduleFields,
-    *,
-    profile: bool = False,
 ) -> None:
-    """Zapisz cały program czasowy (P1–P4): najpierw godziny, potem dni."""
+    """Zapisuje cały program czasowy (P1–P4) z profilu: najpierw godziny, potem dni."""
     if not client.available:
         raise ScheduleWriteError("schedule_unavailable")
-    if (
-        client.schedule_write_lock.locked()
-        or client._command_lock.locked()
-        or (not profile and getattr(client, "profile_import_active", False))
-    ):
+    if client.schedule_write_lock.locked():
         raise ScheduleWriteError("schedule_busy")
 
     async with client.schedule_write_lock:
@@ -165,17 +157,17 @@ async def async_write_schedule_fields(
             return isinstance(actual, str) and actual.lower() == value
 
         @callback
-        def updated(_event) -> None:
+        def updated() -> None:
             received.set()
 
         async def send(attempt: int) -> None:
-            if profile:
-                await client.send_command({key: value}, profile=True)
-            else:
-                await client.send_command({key: value})
+            if attempt and client.data.get(key) != before:
+                # Inna zmiana w trakcie zapisu: nie nadpisujemy jej.
+                raise ScheduleWriteError("schedule_conflict")
+            await client.send_command({key: value}, profile=True)
             client.log_command_sent(*log, attempt)
 
-        remove_listener = client.hass.bus.async_listen(client.update_event, updated)
+        remove_listener = client.async_add_listener(updated)
         try:
             for part in ("hours", "days"):
                 fields = get_schedule_fields(client.data, circuit)
@@ -196,29 +188,23 @@ async def async_write_schedule_fields(
                                 [(index, target.program(index)) for index in range(PROGRAM_COUNT)])
                 if getattr(fields, part) == value:
                     continue
-                if client._command_lock.locked():
-                    raise ScheduleWriteError("schedule_busy")
-                received.clear()
+                before = client.data.get(key)
                 confirmed = await client.command_manager.execute(
                     send=send,
                     wait=lambda: client.command_manager.wait_for_confirmation(
                         received, client.command_confirmation_timeout, matches, is_current=same_device
                     ),
-                    is_current=lambda: True,
-                    retry_count=0,
-                    retry_delay=0,
+                    is_current=same_device,
+                    retry_count=client.command_retry_count,
+                    retry_delay=client.command_retry_delay,
+                    is_confirmed=matches,
                 )
                 if not same_device():
                     raise ScheduleWriteError("schedule_unavailable")
                 if not confirmed or not matches():
-                    # Profil loguje niepotwierdzony program sam, z jego nazwą w profilu.
-                    if not profile:
-                        _log_not_confirmed(client, *log)
+                    # Wynik zapisu całego programu loguje apply_profile.
                     error = "schedule_hours_not_confirmed" if part == "hours" else "schedule_days_not_confirmed"
                     raise ScheduleWriteError(error)
-                # Profil loguje potwierdzenie całego programu sam.
-                if not profile:
-                    _log_confirmed(client, *log)
 
             fields = get_schedule_fields(client.data, circuit)
             if fields is None or not same_device():

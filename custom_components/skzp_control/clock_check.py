@@ -5,23 +5,19 @@ from datetime import datetime
 
 # Programy działają według zegara sterownika; większą różnicę zgłaszamy.
 CLOCK_TOLERANCE_SECONDS = 5 * 60
-# Zgłoszenie w Naprawach powstaje dopiero, gdy różnica utrzymuje się dłużej.
+# Zgłoszenie w Problemach powstaje dopiero, gdy różnica utrzymuje się dłużej.
 CLOCK_ISSUE_DELAY_SECONDS = 10 * 60
 _DAY_SECONDS = 24 * 60 * 60
 
 
 def clock_issue_id(entry_id: str) -> str:
-    """Identyfikator zgłoszenia o różnicy zegara w Naprawach."""
+    """Identyfikator zgłoszenia o różnicy zegara w Problemach."""
     return f"clock_drift_{entry_id}"
 
 
 def clock_offset_seconds(controller: str, now: datetime) -> int:
-    """Zwraca różnicę zegara sterownika względem HA w sekundach.
-
-    Sterownik przesyła tylko godzinę, więc różnica jest liczona w obrębie
-    doby: wynik dodatni oznacza, że sterownik się spieszy, ujemny – że się
-    spóźnia, a 23:58 przy 00:01 to tylko 3 minuty różnicy.
-    """
+    """Zwraca różnicę zegarów w sekundach; dodatnia, gdy sterownik się spieszy."""
+    # Ramka nie zawiera daty, więc wybieramy mniejszą różnicę, także przez północ.
     hours, minutes, seconds = (int(part) for part in controller.split(":"))
     offset = (
         hours * 3600 + minutes * 60 + seconds

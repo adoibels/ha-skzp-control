@@ -89,6 +89,30 @@ class ParserTests(unittest.TestCase):
                 raw = separator.join([b'{"a":"1","b":"2",', *(json.dumps(frame).encode() for frame in frames)])
                 self.assertEqual(list(FrameParser(65536).feed(raw)), frames)
 
+    def test_keeps_next_frame_wherever_previous_was_cut(self):
+        frame = {"DevId": "1", "FrameType": "SkzpData", "DHWMode": "Stop", "x": "-4"}
+        raw = json.dumps(frame, separators=(",", ":")).encode()
+        for separator in (b"\r\n", b"\n", b""):
+            for cut in range(1, len(raw)):
+                with self.subTest(separator=separator, cut=cut):
+                    data = raw[:cut] + separator + raw + separator + raw
+                    whole = list(FrameParser(65536).feed(data))
+                    parser = FrameParser(65536)
+                    split = [item for byte in data for item in parser.feed(bytes([byte]))]
+                    self.assertEqual(whole, [frame, frame])
+                    self.assertEqual(split, whole)
+
+    def test_fragments_of_damaged_frame_are_not_returned(self):
+        frame = {"FrameType": "SkzpData"}
+        raw = b'{"a":[{"b":"2"},{"c":"3"},' + json.dumps(frame).encode() * 2
+        self.assertEqual(list(FrameParser(65536).feed(raw)), [frame, frame])
+
+    def test_recovery_attempts_are_limited(self):
+        raw = b'{"a":[' * 5000 + b'}' + b'{"x":1}'
+        with self.assertLogs("skzp_control.frame_parser", level="DEBUG") as logs:
+            self.assertEqual(list(FrameParser(65536).feed(raw)), [{"x": 1}])
+        self.assertLess(len(logs.records), 12)
+
     def test_rejects_mismatched_closing_bracket(self):
         frame = {"FrameType": "SkzpData"}
         raw = b'{"a":["1"}\r\n' + json.dumps(frame).encode()

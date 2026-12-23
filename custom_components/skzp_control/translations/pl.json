@@ -699,7 +699,7 @@
         "description": "Zatwierdź, aby wrócić do menu."
       },
       "profile_write_error": {
-        "title": "Nie udało się zapisać profilu",
+        "title": "Błąd profilu",
         "description": "Zatwierdź, aby wrócić do menu."
       }
     },
@@ -757,7 +757,7 @@
       "message": "To polecenie jest niedostępne dla tego modelu lub wersji oprogramowania sterownika."
     },
     "command_send_failed": {
-      "message": "Nie udało się wysłać polecenia do sterownika. Szczegóły błędu są w dzienniku Home Assistant."
+      "message": "Nie udało się wysłać polecenia do sterownika. Szczegóły błędu są w logach Home Assistant."
     },
     "command_not_confirmed": {
       "message": "Sterownik nie potwierdził zmiany „{parameter}” na {value} po wykorzystaniu wszystkich prób. W Home Assistant przywrócono ostatnią znaną wartość."
@@ -1443,7 +1443,7 @@
     "profile_skip_group_invalid_value": "Nieprawidłowe wartości lub tryby ({count})",
     "profile_skip_group_out_of_range": "Wartości poza zakresem ({count})",
     "profile_skip_group_invalid_pair": "Sprzeczne wartości min. i maks. ({count})",
-    "profile_invalid_pair_detail": "{low} ({low_value}) nie może być wyższa niż {high} ({high_value}).",
+    "profile_invalid_pair_detail": "{low} ({low_value}) nie może przekraczać wartości „{high}” ({high_value}).",
     "profile_skip_group_duplicate": "Powtórzone nastawy ({count})",
     "profile_select_send": "Wczytywanie profilu",
     "profile_edit_title": "Edycja nastaw",

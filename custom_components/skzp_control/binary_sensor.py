@@ -6,7 +6,7 @@ from typing import Any
 
 from homeassistant.components.binary_sensor import BinarySensorEntity
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.core import Event, HomeAssistant, callback
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from .const import DOMAIN
@@ -28,6 +28,7 @@ OUTPUT_KEYS = {
     "DevStatus_outHeater": 16,
 }
 
+
 def get_output_descriptions(
     model: str,
 ) -> dict[str, int]:
@@ -35,6 +36,7 @@ def get_output_descriptions(
     if model == DEFAULT_DEVICE_MODEL:
         return {}
     return OUTPUT_KEYS
+
 
 def is_output_supported(data: Mapping[str, Any], index: int) -> bool:
     """Sprawdza, czy DevStatus zawiera wskazane wyjście."""
@@ -68,6 +70,8 @@ async def async_setup_entry(
         len(entities),
         client.model,
     )
+
+
 class DevStatusBinarySensor(BinarySensorEntity):
     """Reprezentuje stan pojedynczego wyjścia zapisanego w DevStatus."""
 
@@ -92,20 +96,16 @@ class DevStatusBinarySensor(BinarySensorEntity):
     async def async_added_to_hass(self) -> None:
         """Uruchamia nasłuchiwanie danych po dodaniu encji do HA."""
         await super().async_added_to_hass()
-        self.async_on_remove(
-            self._client.hass.bus.async_listen(
-                self._client.update_event, self._handle_data_update
-            )
-        )
-        self._handle_data_update(None)
+        self.async_on_remove(self._client.async_add_listener(self._handle_data_update))
+        self._handle_data_update()
 
     @callback
     def async_entity_id_changed(self, old_entity_id: str) -> None:
-        """Obsługuje zmianę identyfikatora encji."""
+        """Wymagane od HA 2026.12 przy zmianie identyfikatora encji."""
         super().async_entity_id_changed(old_entity_id)
 
     @callback
-    def _handle_data_update(self, _event: Event | None) -> None:
+    def _handle_data_update(self) -> None:
         """Aktualizuje stan sensora na podstawie wartości DevStatus."""
         devstatus = self._client.data.get("DevStatus")
 

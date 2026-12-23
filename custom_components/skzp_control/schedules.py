@@ -95,7 +95,7 @@ def _mode_state(data: Mapping[str, object], keys: Sequence[str]) -> str | None:
 
 
 def schedule_usage(data: Mapping[str, object], circuit: str) -> ScheduleUsage:
-    """Odczytaj tryby pracy programu z danych sterownika lub nastaw profilu."""
+    """Odczytuje tryby pracy programu z danych sterownika lub nastaw profilu."""
     mode = _mode_state(data, _MODE_KEYS.get(circuit, ()))
     if circuit not in _ROOM_MODE_KEYS:
         return ScheduleUsage(mode)
@@ -132,8 +132,7 @@ def format_temperature(value: Decimal) -> str:
 def days_without_intervals(programs: Sequence["ScheduleProgram"]) -> list[bool]:
     """Dni, których nie obejmuje żaden program z przedziałami.
 
-    Sterownik sprawdza w każdym programie dzień i półgodzinę razem, więc w taki
-    dzień obieg przez całą dobę pracuje jak poza przedziałami.
+    W taki dzień obieg przez całą dobę pracuje jak poza przedziałami.
     """
     covered = [False] * _WEEK_DAYS
     for program in programs:
@@ -186,7 +185,7 @@ class ScheduleFields:
         return _PROFILE_SEPARATOR.join((self.days, self.hours))
 
     def program(self, index: int) -> ScheduleProgram:
-        """Odczytaj jeden program z pary pól sterownika."""
+        """Odczytuje jeden program z pary pól sterownika."""
         first_day = index * _WEEK_DAYS
         return {
             "days": [day == "1" for day in self.days[first_day : first_day + _WEEK_DAYS]],
@@ -194,7 +193,7 @@ class ScheduleFields:
         }
 
     def with_program(self, index: int, program: ScheduleProgram) -> "ScheduleFields":
-        """Zastąp dni i bity wybranego programu w aktualnej parze pól."""
+        """Zastępuje dni i bity wybranego programu w aktualnej parze pól."""
         first_day = index * _WEEK_DAYS
         days = "".join("1" if flag else "0" for flag in program["days"])
         mask = 1 << index
@@ -210,7 +209,7 @@ class ScheduleFields:
 
 
 def get_schedule_fields(data: Mapping[str, object], circuit: str) -> ScheduleFields | None:
-    """Wybierz kompletną parę pól, uwzględniając starsze klucze CO2."""
+    """Wybiera kompletną parę pól, uwzględniając starsze klucze CO2."""
     for days_key, hours_key in _SCHEDULE_FIELDS.get(circuit, ()):
         days = data.get(days_key)
         hours = data.get(hours_key)
@@ -265,7 +264,7 @@ def expand_schedule_params(params: Mapping[str, object]) -> dict[str, object]:
 
 
 def days_summary(days: Sequence[bool], text: Callable[..., str]) -> str:
-    """Skróć dni do zakresów, np. „Pn–Pt, Nd”; cały tydzień to „Pn–Nd”."""
+    """Skraca dni do zakresów, np. „Pn–Pt, Nd”; cały tydzień to „Pn–Nd”."""
     if not any(days):
         return text("schedule_no_days")
     parts = []
@@ -303,7 +302,7 @@ def program_summary(
 
 
 def decode_schedules(data: Mapping[str, object]) -> dict[str, list[ScheduleProgram]]:
-    """Zwróć programy P1–P4 dla obiegów z kompletną parą pól."""
+    """Zwraca programy P1–P4 dla obiegów z kompletną parą pól."""
     schedules: dict[str, list[ScheduleProgram]] = {}
     for circuit in _SCHEDULE_FIELDS:
         if fields := get_schedule_fields(data, circuit):
@@ -312,7 +311,7 @@ def decode_schedules(data: Mapping[str, object]) -> dict[str, list[ScheduleProgr
 
 
 def slots_to_ranges(slots: Sequence[bool]) -> list[dict[str, str]]:
-    """Połącz sąsiednie aktywne bloki w przedziały formularza."""
+    """Łączy sąsiednie aktywne bloki w przedziały formularza."""
     ranges = []
     start = None
     for index, active in enumerate((*slots, False)):
@@ -341,7 +340,7 @@ def schedule_range_placeholders(err: ValueError) -> dict[str, str]:
 
 
 def ranges_to_slots(ranges: object) -> list[bool]:
-    """Zamień wprowadzone przedziały na 48 bloków sterownika."""
+    """Zamienia wprowadzone przedziały na 48 bloków sterownika."""
     if not isinstance(ranges, list):
         raise ValueError("schedule_invalid_time")
 

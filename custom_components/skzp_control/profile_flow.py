@@ -15,6 +15,7 @@ import voluptuous as vol
 from homeassistant.components.file_upload import process_uploaded_file
 from homeassistant.core import callback
 from homeassistant.data_entry_flow import section
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.selector import (
     FileSelector, FileSelectorConfig, TextSelector, TextSelectorConfig,
     NumberSelector, NumberSelectorConfig, NumberSelectorMode,
@@ -23,15 +24,15 @@ from homeassistant.helpers.selector import (
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
-from .const import ALERT_MARKUP, DOMAIN
+from .const import ALERT_MARKUP, DOMAIN, PROFILE_STORAGE_VERSION, PROFILE_STORES
 from .device import BUFFER_CONTROL_KEYS, detect_device_model, device_model_label
 from .entity_layout import PAGE_DHW_BUFFER, PAGE_ORDER, entity_location
 from .frame_download import async_create_frame_download
 from .profiles import (
     MAX_PROFILE_BYTES, MAX_PROFILES, PROGRAM_COUNT, SCHEDULE_CIRCUITS, apply_profile, changed_parameters,
     create_profile, expand_schedule_params, export_parameters, is_other_model, known_settings, order_changes,
-    order_profile_parameters, parse_profile, prepare_profile, profile_value, schedule_field,
-    setting_catalog, profile_boiler_limit,
+    order_profile_parameters, parse_profile, prepare_profile, profile_storage_key, profile_value,
+    schedule_field, setting_catalog, profile_boiler_limit,
 )
 from .parameter_resolver import parameter_candidates
 from .localization import profile_page_title, translate
@@ -63,9 +64,12 @@ def _read_upload(hass, file_id):
         return parse_profile(payload.decode("utf-8-sig"))
 
 
-def _log_store_error(action: str, err: OSError) -> None:
+def _log_store_error(action: str, err: Exception) -> None:
     """Przyczyna z systemu bez ścieżki pliku i treści profili."""
-    reason = f"{err.strerror} (error {err.errno})" if err.strerror and err.errno else type(err).__name__
+    # HA opakowuje błąd odczytu we własny wyjątek.
+    cause = err.__cause__ if isinstance(err.__cause__, OSError) else err
+    reason = (f"{cause.strerror} (error {cause.errno})" if isinstance(cause, OSError) and cause.strerror
+              and cause.errno else type(cause).__name__)
     _LOGGER.warning("[SKZP Control] Could not %s profiles: %s.", action, reason)
 
 
@@ -73,15 +77,15 @@ class ProfileStore:
     """Przechowuje profile poza opcjami, bez przeładowywania integracji."""
 
     def __init__(self, hass, entry_id):
-        self.store = Store(hass, 1, f"{DOMAIN}.profiles.{entry_id}")
+        self.store = Store(hass, PROFILE_STORAGE_VERSION, profile_storage_key(entry_id))
         self.lock = asyncio.Lock()
 
     async def list(self):
         try:
             return deepcopy(await self.store.async_load() or {})
-        except OSError as err:
+        except (OSError, HomeAssistantError) as err:
             _log_store_error("read", err)
-            raise
+            raise OSError from err
 
     async def _save(self, profiles):
         try:
@@ -89,6 +93,10 @@ class ProfileStore:
         except OSError as err:
             _log_store_error("save", err)
             raise
+        # Store tylko loguje nieudany zapis, więc sprawdzamy plik.
+        if await self.list() != profiles:
+            _LOGGER.warning("[SKZP Control] Could not save profiles: the file was not updated.")
+            raise OSError
 
     async def add(self, profile):
         async with self.lock:
@@ -139,7 +147,7 @@ class ProfileFlowMixin:
         return client
 
     def _profile_store(self):
-        stores = self.hass.data.setdefault(f"{DOMAIN}_profiles", {})
+        stores = self.hass.data.setdefault(PROFILE_STORES, {})
         entry_id = self.config_entry.entry_id
         if entry_id not in stores:
             stores[entry_id] = ProfileStore(self.hass, entry_id)
@@ -183,16 +191,17 @@ class ProfileFlowMixin:
         sections = ["<details><summary>" + escape(translate(
             self.hass, "common.profile_skip_group_" + reason, count=len(items))) + "</summary><ul>"
             + "".join(items) + "</ul></details>" for reason, items in groups.items()]
-        # Ramka u góry okna, pod ostrzeżeniem o modelu; grupy bez dodatkowych odstępów.
-        # Znaczniki ramki stoją w osobnych liniach: Markdown traktuje wtedy całość jako blok HTML.
-        # W jednej linii z treścią byłaby akapitem, a <details> zamyka akapit razem z ramką.
+        # Znaczniki ramki w osobnych liniach: inaczej Markdown zamknąłby ją przed <details>.
         return ('<ha-alert alert-type="info">\n<b>' + escape(translate(self.hass, "common.profile_skipped"))
                 + "</b>" + "".join(sections) + "\n</ha-alert>\n\n")
 
     async def async_step_profiles(self, user_input=None):
         self._profile_update_from_menu = False
         self._profile_edit_active = False
-        profiles = await self._profile_store().list()
+        try:
+            profiles = await self._profile_store().list()
+        except OSError:
+            return self._profile_error("profile_write_error", "profile_storage_error")
         choices = ["profile_save", "profile_import"]
         if profiles:
             choices += ["profile_manage"]
@@ -251,7 +260,8 @@ class ProfileFlowMixin:
     def _profile_fields(self, values):
         return {
             vol.Required("name", default=values.get("name", "")): str,
-            vol.Optional("description", default=values.get("description", "")):
+            # Z default wyczyszczony opis wracałby po zapisaniu.
+            vol.Optional("description", description={"suggested_value": values.get("description", "")}):
                 TextSelector(TextSelectorConfig(multiline=True)),
         }
 
@@ -792,6 +802,10 @@ class ProfileFlowMixin:
                 user_input = dict(user_input)
                 names = {field: user_input.pop(field) for field in ("name", "description")
                          if field in user_input}
+                if new:
+                    # Przed sprawdzeniem nastaw, aby błąd nie kasował wpisanego tekstu.
+                    self._profile_name_values = {"name": names.get("name", ""),
+                                                 "description": names.get("description", "")}
                 selected = self._profile_selected_fields(user_input)
                 if any(key not in params for key in selected):
                     raise ValueError("profile_changed")
@@ -1375,7 +1389,7 @@ class ProfileFlowMixin:
                         previous = profile_value(baseline, key) if baseline is not None else None
                         previous = text(setting, previous) if previous is not None else None
                     except ValueError:
-                        previous = None
+                        previous = "?"
                     entries = [(name, text(setting, params[key]), previous)]
                 for label, value, previous in entries:
                     content = [escape(label), cell(value, previous)]
@@ -1410,6 +1424,15 @@ class ProfileFlowMixin:
                     selected.append(fields[field])
         return selected
 
+    @staticmethod
+    def _profile_readable(client, setting, key):
+        """Sprawdza, czy znamy wartość sterownika; np. SKZP-02 wysyła pusty CH1Mode."""
+        try:
+            setting.decode(profile_value(client.data, key))
+        except ValueError:
+            return False
+        return True
+
     async def async_step_profile_preview(self, user_input=None):
         """Pokazuje różnice i wysyła wyłącznie zaznaczone nastawy."""
         self._profile_limit_request = None
@@ -1419,11 +1442,6 @@ class ProfileFlowMixin:
             catalog, params, skipped = prepare_profile(client, self._profile, other_model=True)
             if not params:
                 raise ValueError("profile_comparison_unavailable")
-            try:
-                for key in params:
-                    catalog[key].decode(profile_value(client.data, key))
-            except ValueError:
-                raise ValueError("profile_comparison_unavailable") from None
             changes = changed_parameters(catalog, params, client.data)
             if not changes:
                 self._profile_message = self._profile_notes(skipped, self._profile["params"])
@@ -1436,7 +1454,8 @@ class ProfileFlowMixin:
 
         checked = getattr(self, "_profile_checked", None)
         if checked is None:
-            checked = list(changes)
+            # Nieczytelnej nastawy nie zaznaczamy: mogłoby to nadpisać tryb, którego nie widać.
+            checked = [key for key in changes if self._profile_readable(client, catalog[key], key)]
         if user_input is not None:
             try:
                 selected = self._profile_selected_fields(user_input)
@@ -1502,7 +1521,10 @@ class ProfileFlowMixin:
             if (client.data.get("DevType") != self._profile_identity
                     or any(profile_value(client.data, k) != v
                            for k, v in self._profile_baseline.items())):
-                return await self.async_step_profile_preview()
+                result = await self.async_step_profile_preview()
+                if result["type"] == "form" and not result["errors"]:
+                    result["errors"] = {"base": "profile_changed"}
+                return result
             options = dict(self.config_entry.options)
             catalog = setting_catalog(client)
             exceeded = profile_boiler_limit(catalog, options, self._profile_selected)

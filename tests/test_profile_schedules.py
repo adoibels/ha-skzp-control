@@ -80,7 +80,7 @@ class ProfileScheduleTests(ProfileFixture, unittest.IsolatedAsyncioTestCase):
                 self.client.data.update(command)
             else:
                 self.client.data["C030"] = "3500"
-            self.client.hass.bus.fire()
+            self.client.updates.fire_soon()
 
         self.client.send_command = send
         selected = {DHW_KEY: f"{EVERY_DAY}|{EARLY}", "C030": "3500"}
@@ -96,7 +96,7 @@ class ProfileScheduleTests(ProfileFixture, unittest.IsolatedAsyncioTestCase):
 
     async def test_unconfirmed_program_stops_sending(self):
         async def send(command, **kwargs):
-            self.client.hass.bus.fire()
+            self.client.updates.fire_soon()
 
         self.client.send_command = send
         selected = {DHW_KEY: f"{EVERY_DAY}|{EARLY}"}

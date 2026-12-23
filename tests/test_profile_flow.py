@@ -3,7 +3,6 @@
 import asyncio
 from contextlib import contextmanager
 from copy import deepcopy
-import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
@@ -35,7 +34,7 @@ class ProfileFlowTests(ProfileFlowFixture, unittest.IsolatedAsyncioTestCase):
         self.client.send_command.assert_not_called()
         async def send(command, **kwargs):
             self.client.data.update(command)
-            self.client.hass.bus.fire()
+            self.client.updates.fire_soon()
         self.client.send_command.side_effect = send
         progress = await self.flow.async_step_profile_send()
         self.assertEqual(progress["type"], "progress")
@@ -382,7 +381,7 @@ class ProfileFlowTests(ProfileFlowFixture, unittest.IsolatedAsyncioTestCase):
         self.env["_read_upload"] = lambda *_: exported
         await self.import_file()
         review = await self.flow.async_step_profile_import_review()
-        self.assertEqual(self.field(review, "description")[0].options["default"],
+        self.assertEqual(self.field(review, "description")[0].options["description"]["suggested_value"],
                          exported["_meta"]["description"])
         await self.finish_import({
             "name": "Kopia", "description": exported["_meta"]["description"]})
@@ -395,7 +394,7 @@ class ProfileFlowTests(ProfileFlowFixture, unittest.IsolatedAsyncioTestCase):
         menu = await self.pick_profile(pid)
         self.assertEqual(menu["description_placeholders"]["description"], "")
         form = await self.flow.async_step_profile_rename()
-        self.assertEqual(self.field(form, "description")[0].options["default"], "")
+        self.assertEqual(self.field(form, "description")[0].options, {"description": {"suggested_value": ""}})
         result = await self.flow.async_step_profile_rename({
             "name": "Test", "description": "x" * 1001})
         self.assertEqual(result["errors"]["base"], "profile_invalid_description")
@@ -628,7 +627,7 @@ class ProfileImportFlowSafetyTests(ProfileFlowFixture, unittest.IsolatedAsyncioT
             self.assertNotIn("profile_limit", strings["options"]["step"])
         async def send(command, **kwargs):
             self.client.data.update(command)
-            self.client.hass.bus.fire()
+            self.client.updates.fire_soon()
         self.client.send_command.side_effect = send
         progress = await self.flow.async_step_profile_send_override()
         self.assertEqual(progress["step_id"], "profile_apply")
