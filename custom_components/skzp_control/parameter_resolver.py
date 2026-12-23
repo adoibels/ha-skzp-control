@@ -121,7 +121,7 @@ def resolve_parameter_write_key(data: Mapping[str, Any], key: str) -> str:
 
 
 def resolve_parameter_write_value(key: str, value: str) -> str:
-    """Przelicza stan liczbowy ochrony powrotu na wartość komendy."""
+    """Przelicza stan liczbowy ochrony powrotu na wartość polecenia."""
     if key == _CH1_RETURN_PROTECTION_WRITE_KEY:
         return {"1": "On", "0": "Off"}.get(value, value)
     return value

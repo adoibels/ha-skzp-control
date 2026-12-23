@@ -23,7 +23,7 @@ class SkzpClient:
         self._max_frame_bytes = max_frame_bytes
         self._log_context = f"[SKZP Control] {host}:{port} — "
         self._parser = FrameParser(max_frame_bytes, log_context=self._log_context)
-        # Blokada obejmuje sprawdzenie połączenia, dane autoryzacji i zapis komendy.
+        # Blokada obejmuje sprawdzenie połączenia, dane autoryzacji i zapis polecenia.
         self._command_lock = asyncio.Lock()
         self._last_command_at: float | None = None
         self._last_ping_at: float | None = None

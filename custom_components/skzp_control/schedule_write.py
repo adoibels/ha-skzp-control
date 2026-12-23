@@ -21,7 +21,7 @@ class ScheduleWriteError(Exception):
 
 def _log_text(client, circuit: str, part: str, key: str,
               programs: list[tuple[int, ScheduleProgram]]) -> tuple[str, str]:
-    """Nazwa pola i czytelna wartość programów do dziennika, po angielsku."""
+    """Nazwa pola i czytelna wartość programów do logu, po angielsku."""
     def text(name, **placeholders):
         return client.translate(f"common.{name}", language="en", **placeholders)
 
@@ -48,7 +48,7 @@ async def async_write_schedule_program(
     original: ScheduleProgram,
     program: ScheduleProgram,
 ) -> None:
-    """Wyślij każde zmienione pole osobno i potwierdź jego odczyt."""
+    """Wysyła każde zmienione pole osobno i potwierdza jego odczyt."""
     if not client.available:
         raise ScheduleWriteError("schedule_unavailable")
     if client.schedule_write_lock.locked() or getattr(client, "profile_import_active", False):
@@ -80,7 +80,7 @@ async def async_write_schedule_program(
 
         remove_listener = client.async_add_listener(updated)
         try:
-            # Potwierdź godziny, zanim zmienisz dni obowiązywania programu.
+            # Najpierw potwierdzamy godziny, potem zmieniamy dni obowiązywania programu.
             for part in ("slots", "days"):
                 fields = get_schedule_fields(client.data, circuit)
                 if fields is None or not same_device():
@@ -136,16 +136,11 @@ async def async_write_schedule_fields(
     circuit: str,
     original: ScheduleFields,
     target: ScheduleFields,
-    *,
-    profile: bool = False,
 ) -> None:
-    """Zapisz cały program czasowy (P1–P4): najpierw godziny, potem dni."""
+    """Zapisuje cały program czasowy (P1–P4) z profilu: najpierw godziny, potem dni."""
     if not client.available:
         raise ScheduleWriteError("schedule_unavailable")
-    if (
-        client.schedule_write_lock.locked()
-        or (not profile and getattr(client, "profile_import_active", False))
-    ):
+    if client.schedule_write_lock.locked():
         raise ScheduleWriteError("schedule_busy")
 
     async with client.schedule_write_lock:
@@ -169,10 +164,7 @@ async def async_write_schedule_fields(
             if attempt and client.data.get(key) != before:
                 # Inna zmiana w trakcie zapisu: nie nadpisujemy jej.
                 raise ScheduleWriteError("schedule_conflict")
-            if profile:
-                await client.send_command({key: value}, profile=True)
-            else:
-                await client.send_command({key: value})
+            await client.send_command({key: value}, profile=True)
             client.log_command_sent(*log, attempt)
 
         remove_listener = client.async_add_listener(updated)
@@ -210,14 +202,9 @@ async def async_write_schedule_fields(
                 if not same_device():
                     raise ScheduleWriteError("schedule_unavailable")
                 if not confirmed or not matches():
-                    # Profil loguje niepotwierdzony program sam, z jego nazwą w profilu.
-                    if not profile:
-                        _log_not_confirmed(client, *log)
+                    # Wynik zapisu całego programu loguje apply_profile.
                     error = "schedule_hours_not_confirmed" if part == "hours" else "schedule_days_not_confirmed"
                     raise ScheduleWriteError(error)
-                # Profil loguje potwierdzenie całego programu sam.
-                if not profile:
-                    _log_confirmed(client, *log)
 
             fields = get_schedule_fields(client.data, circuit)
             if fields is None or not same_device():

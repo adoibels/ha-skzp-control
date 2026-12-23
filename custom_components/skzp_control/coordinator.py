@@ -337,7 +337,7 @@ class SkzpCoordinator(SkzpClient):
     def log_command_sent(
         self, parameter: str, value: str, retry_number: int = 0
     ) -> None:
-        """Loguje jedno faktyczne wysłanie lub ponowienie komendy."""
+        """Loguje jedno faktyczne wysłanie lub ponowienie polecenia."""
         if retry_number:
             _LOGGER.debug(
                 "[SKZP Control] %s:%s — Command resent: %s = %s (retry %d/%d).",
@@ -662,7 +662,7 @@ class SkzpCoordinator(SkzpClient):
         self._registered_firmware_version = version
 
     def _check_controller_clock(self, fields: dict) -> None:
-        """Zgłasza w Naprawach trwałą różnicę zegara sterownika i HA."""
+        """Zgłasza w Problemach trwałą różnicę zegara sterownika i HA."""
         if not self.clock_issue_enabled:
             # Po wyłączeniu opcji usuwamy zgłoszenie z poprzedniego działania.
             if self._clock_monitor.active is not False:
@@ -764,7 +764,7 @@ class SkzpCoordinator(SkzpClient):
                 )
 
     async def send_command(self, parameters: dict, *, profile: bool = False) -> None:
-        """Wysyła komendę i tłumaczy błędy komunikacji na błędy Home Assistant."""
+        """Wysyła polecenie i tłumaczy błędy komunikacji na błędy Home Assistant."""
         dev_type = self.data.get("DevType")
         if detect_device_model(dev_type) == SKZP05T_MODEL and not (
             parameters
@@ -796,7 +796,7 @@ class SkzpCoordinator(SkzpClient):
             # Odbiór ramek może działać dalej; zerwane połączenie zgłosi pętla odbioru.
             self._log_connection_issue("Error sending command: %s", format_communication_error(err),
                                        outage=False)
-            # Szczegóły błędu są po angielsku, więc trafiają tylko do dziennika.
+            # Szczegóły błędu są po angielsku, więc trafiają tylko do logu.
             raise HomeAssistantError(translation_domain=DOMAIN,
                 translation_key="command_send_timeout" if isinstance(err, TimeoutError) else "command_send_failed",
             ) from err

@@ -102,7 +102,7 @@ class ScheduleFlowMixin:
         return days_summary(days, self._schedule_text)
 
     def _schedule_merged_notice(self, entered: list[dict], slots: list[bool]) -> str:
-        """Wskaż przedziały, które powstały z połączenia nachodzących się wpisów."""
+        """Wskazuje przedziały, które powstały z połączenia nachodzących się wpisów."""
         entered_pairs = {(interval["start"], interval["end"]) for interval in entered}
         merged = [
             f"{interval['start']}–{interval['end']}"
@@ -114,7 +114,7 @@ class ScheduleFlowMixin:
         return "<br>" + translate(self.hass, "common.schedule_merged", ranges=", ".join(merged))
 
     def _schedule_clock_warning(self, client: SkzpCoordinator) -> str:
-        """Ostrzeż, gdy zegar sterownika odbiega od czasu Home Assistant."""
+        """Ostrzega, gdy zegar sterownika odbiega od czasu Home Assistant."""
         controller = read_controller_time(client.data.get("TimeStamp"))
         if controller is None:
             return ""
@@ -273,7 +273,7 @@ class ScheduleFlowMixin:
         return summaries
 
     async def async_step_schedule_select(self, user_input=None):
-        """Pokaż obiegi, dla których sterownik przesyła programy czasowe."""
+        """Pokazuje obiegi, dla których sterownik przesyła programy czasowe."""
         self._schedule_selection = None
         self._schedule_circuit = None
         client = self._schedule_client()
@@ -296,7 +296,7 @@ class ScheduleFlowMixin:
         return await self.async_step_schedule_programs()
 
     async def async_step_schedule_programs(self, user_input=None, *, notice: str = ""):
-        """Pokaż P1–P4 wybranego obiegu z podglądem każdego programu."""
+        """Pokazuje P1–P4 wybranego obiegu z podglądem każdego programu."""
         self._schedule_selection = None
         client = self._schedule_client()
         if client is None:
@@ -340,7 +340,7 @@ class ScheduleFlowMixin:
         return await self.async_step_schedule_edit()
 
     async def async_step_schedule_edit(self, user_input=None):
-        """Edytuj dni i przedziały jednego programu."""
+        """Edytuje dni i przedziały jednego programu."""
         selection = self._schedule_selection
         if selection is None:
             return await self.async_step_schedule_programs()

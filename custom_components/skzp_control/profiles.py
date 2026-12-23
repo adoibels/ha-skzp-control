@@ -211,10 +211,6 @@ def profile_storage_key(entry_id: str) -> str:
     return f"{DOMAIN}.profiles.{entry_id}"
 
 
-def is_schedule_setting(setting: Setting) -> bool:
-    return setting.platform == "schedule"
-
-
 def parse_profile(payload: str) -> dict:
     """Przyjmuje własny format lub eksport Timel, odrzucając wadliwy JSON."""
     if len(payload.encode("utf-8")) > MAX_PROFILE_BYTES:
@@ -307,8 +303,7 @@ def is_other_model(client, profile: dict) -> bool:
 def prepare_profile(client, profile: dict, *, other_model: bool = False) -> tuple[dict, dict, dict]:
     """Zwraca katalog, poprawne nastawy i powody pominięcia pozostałych.
 
-    Profil z innego modelu jest odrzucany, chyba że other_model zezwala na jego
-    użycie. Nastawy są wtedy dopasowane do katalogu podłączonego sterownika.
+    Profil z innego modelu przyjmuje tylko z other_model.
     """
     if not other_model and is_other_model(client, profile):
         raise ValueError("profile_model_mismatch")
@@ -458,7 +453,7 @@ def _log_profile_not_confirmed(client, name: str, value: str) -> None:
 async def apply_profile(client, options, profile: dict, selected: dict,
                         *, boiler_limit_override: tuple[str, int] | None = None,
                         other_model: bool = False) -> dict:
-    """Wysyła pojedynczo, zatrzymując import po pierwszym niepotwierdzonym zapisie."""
+    """Wysyła nastawy pojedynczo i kończy po pierwszej niepotwierdzonej."""
     result = {"saved": [], "failed": [], "remaining": list(selected), "error": ""}
     if (getattr(client, "profile_import_active", False)
             or getattr(client, "pending_entities", set())
@@ -605,7 +600,7 @@ async def _apply_schedule(client, setting, key, raw, identity) -> bool:
         raise ValueError("profile_offline")
     try:
         await async_write_schedule_fields(
-            client, setting.meta["circuit"], current, setting.decode(raw), profile=True)
+            client, setting.meta["circuit"], current, setting.decode(raw))
     except ScheduleWriteError as err:
         if str(err) in _SCHEDULE_ERRORS:
             raise ValueError(_SCHEDULE_ERRORS[str(err)]) from None

@@ -191,9 +191,7 @@ class ProfileFlowMixin:
         sections = ["<details><summary>" + escape(translate(
             self.hass, "common.profile_skip_group_" + reason, count=len(items))) + "</summary><ul>"
             + "".join(items) + "</ul></details>" for reason, items in groups.items()]
-        # Ramka u góry okna, pod ostrzeżeniem o modelu; grupy bez dodatkowych odstępów.
-        # Znaczniki ramki stoją w osobnych liniach: Markdown traktuje wtedy całość jako blok HTML.
-        # W jednej linii z treścią byłaby akapitem, a <details> zamyka akapit razem z ramką.
+        # Znaczniki ramki w osobnych liniach: inaczej Markdown zamknąłby ją przed <details>.
         return ('<ha-alert alert-type="info">\n<b>' + escape(translate(self.hass, "common.profile_skipped"))
                 + "</b>" + "".join(sections) + "\n</ha-alert>\n\n")
 

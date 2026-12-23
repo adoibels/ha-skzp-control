@@ -1,4 +1,4 @@
-"""Tymczasowe pobieranie ramki nieobsługiwanego sterownika."""
+"""Tymczasowe pobieranie ramki nieobsługiwanego sterownika i plików profili."""
 
 import json
 import re
@@ -43,7 +43,7 @@ def _download_disposition(filename: str) -> str:
 
 
 class FrameDownloadView(HomeAssistantView):
-    """Udostępnia oczyszczone ramki przez uwierzytelnione odnośniki HA."""
+    """Udostępnia oczyszczone ramki i profile przez uwierzytelnione odnośniki HA."""
 
     url = f"{_DOWNLOAD_PATH}/{{download_id}}"
     name = f"api:{DOMAIN}:frame"
@@ -55,7 +55,7 @@ class FrameDownloadView(HomeAssistantView):
     async def get(
         self, request: web.Request, download_id: str
     ) -> web.Response:
-        """Zwraca plik JSON, dopóki ramka jest dostępna."""
+        """Zwraca plik JSON, dopóki jest dostępny."""
         frame = self.frames.get(download_id)
         if frame is None:
             raise web.HTTPNotFound
@@ -78,7 +78,7 @@ class FrameDownloadView(HomeAssistantView):
 def async_create_frame_download(
     hass: HomeAssistant, frame: Mapping[str, Any], *, profile: bool = False
 ) -> tuple[str, Callable[[], None]]:
-    """Zwraca podpisany odnośnik i funkcję usuwającą ramkę z pamięci."""
+    """Zwraca podpisany odnośnik i funkcję usuwającą plik z pamięci."""
     view = hass.data.get(_DATA_DOWNLOAD_VIEW)
     if view is None:
         view = FrameDownloadView()

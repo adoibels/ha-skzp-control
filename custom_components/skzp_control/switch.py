@@ -201,7 +201,7 @@ class SkzpSwitchBase(PendingChangeMixin, SwitchEntity):
 
     @callback
     def async_entity_id_changed(self, old_entity_id: str) -> None:
-        """Obsługuje zmianę identyfikatora encji."""
+        """Wymagane od HA 2026.12 przy zmianie identyfikatora encji."""
         super().async_entity_id_changed(old_entity_id)
 
     @callback

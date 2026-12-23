@@ -1,4 +1,4 @@
-"""Kodowanie komend i odczyt ramek SKZP niezależne od TCP i Home Assistant."""
+"""Kodowanie poleceń i odczyt ramek SKZP niezależne od TCP i Home Assistant."""
 import json
 from .exceptions import MissingCredentialsError
 from .models import Message

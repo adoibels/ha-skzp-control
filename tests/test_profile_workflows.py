@@ -1,7 +1,6 @@
 """Testy tworzenia, aktualizacji, edycji i usuwania nastaw profili."""
 
 from copy import deepcopy
-import json
 import unittest
 from unittest.mock import AsyncMock, patch
 

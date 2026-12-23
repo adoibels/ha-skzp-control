@@ -19,7 +19,7 @@ from skzp_control.entity_support import (
 )
 
 
-from helpers import definition_modules, load_functions, load_function, load_flow
+from helpers import definition_modules, load_functions, load_flow
 from dataclasses import dataclass
 from unittest import TestCase
 from skzp_control import device, entity_layout, parameter_resolver, profiles
