@@ -114,4 +114,4 @@ Integracja nie jest wspierana ani zatwierdzona przez firmę TIMEL Tomasz Brzozow
 
 Copyright (c) 2026 adoibels. Udostępniono na licencji [MIT](https://github.com/adoibels/ha-skzp-control/blob/main/LICENSE).
 
-Ikona pochodzi z [Phosphor Icons](https://phosphoricons.com) i jest udostępniona na licencji [MIT](https://github.com/adoibels/ha-skzp-control/blob/main/custom_components/skzp_control/brand/LICENSE).
+Ikona pochodzi z [Phosphor Icons](https://phosphoricons.com) i jest udostępniona na licencji [MIT](https://github.com/adoibels/ha-skzp-control/blob/main/custom_components/skzp_control/ICON_LICENSE).
